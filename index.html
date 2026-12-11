@@ -38,14 +38,14 @@
     <!-- Barra de Ferramentas -->
     <section class="toolbar">
       <!-- Input invisível de arquivo para carregar o backup -->
-      <input type="file" id="fileImportInput" style="display: none;" accept=".json" onchange="importScribaBackup(event)">
+      <input type="file" id="fileImportInput" hidden accept=".json">
 
       <!-- Botões de Backup -->
-      <button onclick="exportScribaBackup()" class="btn btn-action" title="Salvar Backup do Scriba no PC">
+      <button id="exportBtn" class="btn btn-action" title="Salvar Backup do Scriba no PC">
         💾 Salvar Backup
       </button>
 
-      <button onclick="document.getElementById('fileImportInput').click()" class="btn btn-action" title="Carregar Backup do Scriba do PC">
+      <button id="importBtn" class="btn btn-action" title="Carregar Backup do Scriba do PC">
         📂 Carregar Backup
       </button>
 
@@ -61,7 +61,7 @@
         📞 Destacar Telefones
       </button>
 
-      <button id="clearBoardBtn" class="btn btn-danger" title="Atalho: Tecla Esc">
+      <button id="clearBoardBtn" class="btn btn-danger" title="Atalho: Ctrl+Shift+Backspace">
         🧹 Limpar Quadro
       </button>
     </section>
@@ -74,7 +74,7 @@
 
   <!-- Toast de Notificação (com botão Desfazer) -->
   <div id="toast" class="toast hidden">
-    <span id="toastMessage">Ação realizada.</span>
+    <span id="toastMessage" role="status" aria-live="polite">Ação realizada.</span>
     <button id="undoBtn" class="btn-undo hidden">Desfazer</button>
   </div>
 

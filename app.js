@@ -1,21 +1,60 @@
-// Estado Inicial da Aplicação
+// ---------------------------------------------------------------
+// Scriba - Lousa Rápida
+// ---------------------------------------------------------------
+const STORAGE_KEY = 'scriba_state';
+const PREV_KEY = 'scriba_state_prev'; // cópia automática antes de importar backup
+const MAX_HISTORY = 50;
+const MAX_TAB_NAME = 60;
+const PHONE_MARKER = '--- 📞 LISTA DE TELEFONES DESTE QUADRO ---';
+
 const DEFAULT_STATE = {
   theme: 'light',
   activeTabIndex: 0,
-  tabs: [
-    { name: 'Quadro 1', content: '' },
-    { name: 'Quadro 2', content: '' },
-    { name: 'Quadro 3', content: '' },
-    { name: 'Quadro 4', content: '' },
-    { name: 'Quadro 5', content: '' }
-  ]
+  tabs: [1, 2, 3, 4, 5].map((n) => ({ name: `Quadro ${n}`, content: '' }))
 };
 
-let appState = JSON.parse(localStorage.getItem('scriba_state')) || DEFAULT_STATE;
-let historyStack = []; // Para a funcionalidade de Desfazer
-let toastTimeout = null;
+// ---------- Estado ----------
 
-// Elementos do DOM
+// Garante que qualquer objeto vindo do disco/backup tenha a forma esperada
+function normalizeState(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tabs) || raw.tabs.length === 0) {
+    return null;
+  }
+  const tabs = raw.tabs
+    .filter((t) => t && typeof t === 'object')
+    .map((t, i) => ({
+      name: (typeof t.name === 'string' && t.name.trim() ? t.name.trim() : `Quadro ${i + 1}`).slice(0, MAX_TAB_NAME),
+      content: typeof t.content === 'string' ? t.content : ''
+    }));
+  if (tabs.length === 0) return null;
+
+  const idx = Number.isInteger(raw.activeTabIndex) ? raw.activeTabIndex : 0;
+  return {
+    theme: raw.theme === 'dark' ? 'dark' : 'light',
+    activeTabIndex: Math.min(Math.max(idx, 0), tabs.length - 1),
+    tabs
+  };
+}
+
+function loadState() {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      const state = normalizeState(JSON.parse(stored));
+      if (state) return state;
+    }
+  } catch (err) {
+    console.warn('Estado salvo ilegível, usando o padrão.', err);
+  }
+  return structuredClone(DEFAULT_STATE);
+}
+
+let appState = loadState();
+let historyStack = []; // [{ tab, content }] para a funcionalidade de Desfazer
+let toastTimeout = null;
+let storageWarned = false;
+
+// ---------- DOM ----------
 const tabsBar = document.getElementById('tabsBar');
 const editor = document.getElementById('editor');
 const themeToggleBtn = document.getElementById('themeToggleBtn');
@@ -23,21 +62,36 @@ const copyCleanBtn = document.getElementById('copyCleanBtn');
 const cleanFormattingBtn = document.getElementById('cleanFormattingBtn');
 const highlightPhonesBtn = document.getElementById('highlightPhonesBtn');
 const clearBoardBtn = document.getElementById('clearBoardBtn');
+const exportBtn = document.getElementById('exportBtn');
+const importBtn = document.getElementById('importBtn');
+const fileImportInput = document.getElementById('fileImportInput');
 const toast = document.getElementById('toast');
 const toastMessage = document.getElementById('toastMessage');
 const undoBtn = document.getElementById('undoBtn');
 
-// Salva o estado no LocalStorage
+// Salva o estado (avisa uma vez se o armazenamento falhar)
 function saveState() {
-  localStorage.setItem('scriba_state', JSON.stringify(appState));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+    storageWarned = false;
+    return true;
+  } catch (err) {
+    if (!storageWarned) {
+      storageWarned = true;
+      showToast('⚠️ Não foi possível salvar (armazenamento cheio ou bloqueado). Faça um backup!');
+    }
+    return false;
+  }
 }
 
-// Renderiza o tema
+const activeTab = () => appState.tabs[appState.activeTabIndex];
+
+// ---------- Tema ----------
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   const themeIcon = themeToggleBtn.querySelector('.theme-icon');
   const themeText = themeToggleBtn.querySelector('.theme-text');
-  
+
   if (theme === 'dark') {
     themeIcon.textContent = '☀️';
     themeText.textContent = 'Modo Claro';
@@ -47,7 +101,7 @@ function applyTheme(theme) {
   }
 }
 
-// Renderiza as Abas
+// ---------- Abas ----------
 function renderTabs() {
   tabsBar.innerHTML = '';
   appState.tabs.forEach((tab, index) => {
@@ -55,10 +109,7 @@ function renderTabs() {
     tabEl.className = `tab-item ${index === appState.activeTabIndex ? 'active' : ''}`;
     tabEl.textContent = tab.name;
 
-    // Troca de Aba
     tabEl.addEventListener('click', () => switchTab(index));
-
-    // Duplo clique para renomear
     tabEl.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       renameTab(index);
@@ -68,199 +119,238 @@ function renderTabs() {
   });
 }
 
-// Alternar Aba
 function switchTab(index) {
   appState.activeTabIndex = index;
-  editor.value = appState.tabs[index].content;
+  editor.value = activeTab().content;
   renderTabs();
   saveState();
   editor.focus();
 }
 
-// Renomear Aba
 function renameTab(index) {
   const currentName = appState.tabs[index].name;
   const newName = prompt('Digite o novo nome para o quadro:', currentName);
   if (newName && newName.trim() !== '') {
-    appState.tabs[index].name = newName.trim();
+    appState.tabs[index].name = newName.trim().slice(0, MAX_TAB_NAME);
     renderTabs();
     saveState();
   }
 }
 
-// Exibir Notificação Toast
+// ---------- Toast ----------
 function showToast(msg, canUndo = false) {
   clearTimeout(toastTimeout);
   toastMessage.textContent = msg;
-
-  if (canUndo) {
-    undoBtn.classList.remove('hidden');
-  } else {
-    undoBtn.classList.add('hidden');
-  }
-
+  undoBtn.classList.toggle('hidden', !canUndo);
   toast.classList.remove('hidden');
-  toastTimeout = setTimeout(() => {
-    toast.classList.add('hidden');
-  }, 4000);
+  // Quem pode desfazer precisa de mais tempo para reagir
+  toastTimeout = setTimeout(() => toast.classList.add('hidden'), canUndo ? 8000 : 4000);
 }
 
-// Guardar Histórico para Desfazer
+// ---------- Histórico (Desfazer por aba) ----------
 function pushHistory() {
-  historyStack.push(JSON.stringify(appState.tabs[appState.activeTabIndex].content));
+  historyStack.push({ tab: appState.activeTabIndex, content: activeTab().content });
+  if (historyStack.length > MAX_HISTORY) historyStack.shift();
 }
 
-// Limpar Formatação do Texto
+// Troca o texto do editor preservando o Ctrl+Z nativo do navegador.
+function setEditorText(text) {
+  editor.focus();
+  editor.select();
+  let done = false;
+  try {
+    done = text === ''
+      ? document.execCommand('delete')
+      : document.execCommand('insertText', false, text);
+  } catch (_) { /* cai no fallback */ }
+
+  if (!done || editor.value !== text) {
+    editor.value = text;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+// ---------- Funções de texto (puras) ----------
 function cleanFormatting(text) {
   return text
     .split('\n')
-    .map(line => line.replace(/[ \t]+/g, ' ').trim())
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
     .filter((line, i, arr) => line !== '' || (i > 0 && arr[i - 1] !== ''))
     .join('\n')
     .trim();
 }
 
-// Ações dos Botões
-copyCleanBtn.addEventListener('click', () => {
-  const cleanText = cleanFormatting(editor.value);
-  navigator.clipboard.writeText(cleanText).then(() => {
+// Telefones brasileiros: exige DDD ou hífen, para não confundir com datas/CEPs/valores.
+const PHONE_REGEX = /(?<!\d)(?:(?:(?:\+|00)?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?9?\d{4}[\s.-]?\d{4}|9?\d{4}-\d{4})(?!\d)/g;
+
+function splitPhoneBlock(text) {
+  const i = text.indexOf(PHONE_MARKER);
+  return i === -1 ? { body: text, hadBlock: false } : { body: text.slice(0, i).replace(/\s+$/, ''), hadBlock: true };
+}
+
+function extractPhones(text) {
+  const seen = new Map(); // dígitos normalizados -> primeira forma encontrada
+  for (const m of text.match(PHONE_REGEX) || []) {
+    let digits = m.replace(/\D/g, '');
+    if (digits.length > 11 && digits.startsWith('55')) digits = digits.slice(2);
+    else if (digits.length > 11 && digits.startsWith('0055')) digits = digits.slice(4);
+    if (!seen.has(digits)) seen.set(digits, m.trim());
+  }
+  return [...seen.values()];
+}
+
+// ---------- Ações dos botões ----------
+copyCleanBtn.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(cleanFormatting(editor.value));
     showToast('Texto limpo copiado para a área de transferência!');
-  });
+  } catch (err) {
+    showToast('⚠️ Não foi possível copiar. Verifique a permissão da área de transferência.');
+  }
 });
 
 cleanFormattingBtn.addEventListener('click', () => {
+  const cleaned = cleanFormatting(editor.value);
+  if (cleaned === editor.value) return showToast('O texto já está limpo.');
   pushHistory();
-  editor.value = cleanFormatting(editor.value);
-  appState.tabs[appState.activeTabIndex].content = editor.value;
-  saveState();
+  setEditorText(cleaned);
   showToast('Formatação limpa!', true);
 });
 
 highlightPhonesBtn.addEventListener('click', () => {
-  const text = editor.value;
-  // Regex para detectar telefones no formato brasileiro/internacional
-  const phoneRegex = /(?:(?:\+|00)?55\s?)?(?:\(?\d{2}\)?\s?)?(?:9?\d{4}[-\s]?\d{4})/g;
-  const matches = text.match(phoneRegex);
+  const { body, hadBlock } = splitPhoneBlock(editor.value);
+  const phones = extractPhones(body);
 
-  if (matches && matches.length > 0) {
-    pushHistory();
-    const uniquePhones = [...new Set(matches.map(p => p.trim()))];
-    const phoneList = `\n\n--- 📞 LISTA DE TELEFONES DESTE QUADRO ---\n` + uniquePhones.join('\n');
-    
-    editor.value = text + phoneList;
-    appState.tabs[appState.activeTabIndex].content = editor.value;
-    saveState();
-    showToast('Telefones destacados ao final do texto!', true);
-  } else {
-    showToast('Nenhum número de telefone encontrado.');
+  if (phones.length === 0) {
+    return showToast('Nenhum número de telefone encontrado.');
   }
+
+  const next = `${body}\n\n${PHONE_MARKER}\n${phones.join('\n')}`;
+  if (next === editor.value) return showToast('A lista de telefones já está atualizada.');
+
+  pushHistory();
+  setEditorText(next);
+  showToast(hadBlock ? 'Lista de telefones atualizada!' : 'Telefones destacados ao final do texto!', true);
 });
 
-clearBoardBtn.addEventListener('click', () => {
+function clearBoard() {
   if (!editor.value) return;
   pushHistory();
-  editor.value = '';
-  appState.tabs[appState.activeTabIndex].content = '';
-  saveState();
+  setEditorText('');
   showToast('Quadro limpo!', true);
-});
+}
+clearBoardBtn.addEventListener('click', clearBoard);
 
-// Desfazer última ação
+// Desfazer: restaura o quadro de onde a ação partiu, mesmo que você tenha trocado de aba
 undoBtn.addEventListener('click', () => {
-  if (historyStack.length > 0) {
-    const previousContent = JSON.parse(historyStack.pop());
-    editor.value = previousContent;
-    appState.tabs[appState.activeTabIndex].content = previousContent;
-    saveState();
-    toast.classList.add('hidden');
-  }
+  const entry = historyStack.pop();
+  if (!entry || !appState.tabs[entry.tab]) return;
+  appState.tabs[entry.tab].content = entry.content;
+  appState.activeTabIndex = entry.tab;
+  editor.value = entry.content;
+  renderTabs();
+  saveState();
+  toast.classList.add('hidden');
+  editor.focus();
 });
 
 // Atualização de conteúdo em tempo real
 editor.addEventListener('input', () => {
-  appState.tabs[appState.activeTabIndex].content = editor.value;
+  activeTab().content = editor.value;
   saveState();
 });
 
-// Alternar Tema
 themeToggleBtn.addEventListener('click', () => {
   appState.theme = appState.theme === 'light' ? 'dark' : 'light';
   applyTheme(appState.theme);
   saveState();
 });
 
-// Atalhos de Teclado
+// ---------- Atalhos ----------
 document.addEventListener('keydown', (e) => {
-  // Ctrl + Shift + C (ou Cmd + Shift + C)
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyC') {
+  const mod = e.ctrlKey || e.metaKey;
+
+  // Ctrl/Cmd + Shift + C: copiar texto limpo
+  if (mod && e.shiftKey && e.code === 'KeyC') {
     e.preventDefault();
     copyCleanBtn.click();
   }
 
-  // Tecla Esc limpa o quadro (quando no editor)
-  if (e.key === 'Escape' && document.activeElement === editor) {
+  // Ctrl/Cmd + Shift + Backspace: limpar quadro (substitui o antigo Esc, fácil de apertar sem querer)
+  if (mod && e.shiftKey && e.key === 'Backspace') {
     e.preventDefault();
-    clearBoardBtn.click();
+    clearBoard();
   }
 });
 
-// Registrar Service Worker para Funcionalidade PWA
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(err => {
-      console.log('Falha ao registrar ServiceWorker:', err);
-    });
-  });
-}
-
-// --- FUNÇÕES DE BACKUP LOCAL DOS QUADROS (SCRIBA) ---
-
-// Exportar/Baixar Backup de todos os quadros, nomes personalizados e notas
+// ---------- Backup ----------
 function exportScribaBackup() {
   try {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appState, null, 2));
-    const downloadAnchor = document.createElement('a');
-    
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `Scriba_Backup_${new Date().toISOString().split('T')[0]}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-
-    showToast("Backup dos quadros salvo com sucesso!");
+    const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Scriba_Backup_${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Backup dos quadros salvo com sucesso!');
   } catch (err) {
-    alert("⚠️ Erro ao gerar o backup dos quadros.");
+    showToast('⚠️ Erro ao gerar o backup dos quadros.');
   }
 }
 
-// Importar/Restaurar Backup dos quadros e nomes do Scriba
 function importScribaBackup(event) {
   const file = event.target.files[0];
   if (!file) return;
 
   const reader = new FileReader();
-  reader.onload = function(e) {
+  reader.onload = (e) => {
     try {
-      const importedData = JSON.parse(e.target.result);
-      
-      // Valida se o arquivo possui a estrutura de abas/quadros do Scriba
-      if (importedData.tabs && Array.isArray(importedData.tabs)) {
-        appState = importedData;
-        saveState();
-        
-        alert('✅ Quadros do Scriba restaurados com sucesso! O aplicativo será recarregado.');
-        window.location.reload();
-      } else {
-        alert('⚠️ O arquivo selecionado não contém um backup válido do Scriba.');
+      const imported = normalizeState(JSON.parse(e.target.result));
+      if (!imported) {
+        showToast('⚠️ O arquivo selecionado não contém um backup válido do Scriba.');
+        return;
       }
+      const ok = confirm(
+        `Restaurar este backup (${imported.tabs.length} quadros)?\n\n` +
+        'Todo o conteúdo atual será substituído. Uma cópia do estado atual fica guardada automaticamente.'
+      );
+      if (!ok) return;
+
+      try { localStorage.setItem(PREV_KEY, JSON.stringify(appState)); } catch (_) { /* melhor esforço */ }
+
+      appState = imported;
+      historyStack = [];
+      saveState();
+      applyTheme(appState.theme);
+      renderTabs();
+      editor.value = activeTab().content;
+      showToast('✅ Quadros restaurados com sucesso!');
     } catch (err) {
-      alert('⚠️ Ocorreu um erro ao ler o arquivo de backup.');
+      showToast('⚠️ Ocorreu um erro ao ler o arquivo de backup.');
+    } finally {
+      fileImportInput.value = ''; // permite escolher o mesmo arquivo de novo
     }
   };
   reader.readAsText(file);
 }
 
-// Inicialização
+exportBtn.addEventListener('click', exportScribaBackup);
+importBtn.addEventListener('click', () => fileImportInput.click());
+fileImportInput.addEventListener('change', importScribaBackup);
+
+// ---------- Service Worker (PWA) ----------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((err) => {
+      console.log('Falha ao registrar ServiceWorker:', err);
+    });
+  });
+}
+
+// ---------- Inicialização ----------
 applyTheme(appState.theme);
 renderTabs();
-editor.value = appState.tabs[appState.activeTabIndex].content;
+editor.value = activeTab().content;
