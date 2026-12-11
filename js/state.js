@@ -1,12 +1,23 @@
-// Estado da aplicação: forma dos dados, normalização e mesclagem entre janelas.
+// Estado da aplicação: forma dos dados, operações sobre quadros e mesclagem entre janelas.
+//
+// Cada quadro tem um id estável. Excluir é "soft": o quadro ganha deletedAt e vai para a
+// lixeira por 30 dias. Isso permite mesclar janelas por id (adicionar, excluir, reordenar).
 
 export const MAX_TAB_NAME = 60;
-
+export const MAX_TABS = 200;
+export const TRASH_DAYS = 30;
+export const COLORS = ['amber', 'teal', 'blue', 'rose', 'violet'];
 export const FONT_SIZE_MIN = 12;
 export const FONT_SIZE_MAX = 28;
 
+const DAY = 24 * 60 * 60 * 1000;
+
+export function uid() {
+  return `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export function defaultPrefs() {
-  return { sidebar: true, font: 'sans', fontSize: 16, narrow: false };
+  return { sidebar: true, font: 'sans', fontSize: 16, narrow: false, splitId: null };
 }
 
 function normalizePrefs(raw) {
@@ -18,66 +29,234 @@ function normalizePrefs(raw) {
     fontSize: Number.isFinite(raw.fontSize)
       ? Math.min(Math.max(Math.round(raw.fontSize), FONT_SIZE_MIN), FONT_SIZE_MAX)
       : d.fontSize,
-    narrow: typeof raw.narrow === 'boolean' ? raw.narrow : d.narrow
+    narrow: typeof raw.narrow === 'boolean' ? raw.narrow : d.narrow,
+    splitId: typeof raw.splitId === 'string' ? raw.splitId : null
   };
+}
+
+const isVisible = (t) => !t.deletedAt;
+
+function freshTab(name, content = '') {
+  return { id: uid(), name, content, updatedAt: Date.now(), color: null, pinned: false, deletedAt: 0, purged: false };
+}
+
+// Fixados sempre vêm primeiro (ordem estável)
+function enforcePinned(tabs) {
+  const pinned = (t) => t.pinned && isVisible(t);
+  return [...tabs.filter(pinned), ...tabs.filter((t) => !pinned(t))];
+}
+
+// Remove da memória quadros excluídos há mais de 30 dias
+function pruneTombstones(tabs) {
+  const limit = Date.now() - TRASH_DAYS * DAY;
+  return tabs.filter((t) => !t.deletedAt || t.deletedAt > limit);
 }
 
 export function createDefaultState() {
   return {
     theme: 'auto', // 'auto' segue o sistema
     prefs: defaultPrefs(),
-    activeTabIndex: 0,
-    tabs: [1, 2, 3, 4, 5].map((n) => ({ name: `Quadro ${n}`, content: '', updatedAt: 0 }))
+    activeId: 'legacy-0',
+    orderAt: 0,
+    tabs: [1, 2, 3, 4, 5].map((n, i) => ({
+      id: `legacy-${i}`, name: `Quadro ${n}`, content: '', updatedAt: 0,
+      color: null, pinned: false, deletedAt: 0, purged: false
+    }))
   };
 }
 
-// Garante que qualquer objeto vindo do disco/backup tenha a forma esperada
+// Garante que qualquer objeto vindo do disco/backup tenha a forma esperada.
+// Estados antigos (sem id) recebem ids determinísticos, iguais em todas as janelas.
 export function normalizeState(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tabs)) return null;
 
-  const tabs = raw.tabs
-    .filter((t) => t && typeof t === 'object')
-    .map((t, i) => ({
+  const seen = new Set();
+  let tabs = [];
+  raw.tabs.forEach((t, i) => {
+    if (!t || typeof t !== 'object') return;
+    let id = typeof t.id === 'string' && t.id ? t.id : `legacy-${i}`;
+    if (seen.has(id)) id = uid();
+    seen.add(id);
+    tabs.push({
+      id,
       name: (typeof t.name === 'string' && t.name.trim() ? t.name.trim() : `Quadro ${i + 1}`).slice(0, MAX_TAB_NAME),
       content: typeof t.content === 'string' ? t.content : '',
-      updatedAt: Number.isFinite(t.updatedAt) ? t.updatedAt : 0
-    }));
+      updatedAt: Number.isFinite(t.updatedAt) ? t.updatedAt : 0,
+      color: COLORS.includes(t.color) ? t.color : null,
+      pinned: t.pinned === true,
+      deletedAt: Number.isFinite(t.deletedAt) && t.deletedAt > 0 ? t.deletedAt : 0,
+      purged: t.purged === true
+    });
+  });
   if (tabs.length === 0) return null;
 
-  const idx = Number.isInteger(raw.activeTabIndex) ? raw.activeTabIndex : 0;
+  tabs = pruneTombstones(tabs);
+  if (!tabs.some(isVisible)) tabs.push(freshTab('Quadro 1'));
+  tabs = enforcePinned(tabs);
+
+  const visible = tabs.filter(isVisible);
+  let activeId = typeof raw.activeId === 'string' && visible.some((t) => t.id === raw.activeId) ? raw.activeId : null;
+  if (!activeId) {
+    const idx = Number.isInteger(raw.activeTabIndex) ? raw.activeTabIndex : 0;
+    activeId = visible[Math.min(Math.max(idx, 0), visible.length - 1)].id;
+  }
+
   return {
     theme: ['light', 'dark', 'auto'].includes(raw.theme) ? raw.theme : 'auto',
     prefs: normalizePrefs(raw.prefs),
-    activeTabIndex: Math.min(Math.max(idx, 0), tabs.length - 1),
+    activeId,
+    orderAt: Number.isFinite(raw.orderAt) ? raw.orderAt : 0,
     tabs
   };
 }
 
+// ---------- Estado atual e consultas ----------
 let state = createDefaultState();
 
 export const getState = () => state;
 export const setState = (next) => { state = next; };
-export const activeTab = () => state.tabs[state.activeTabIndex];
 
-// Marca o quadro como alterado agora (usado para resolver conflitos entre janelas)
+export const visibleTabs = () => state.tabs.filter(isVisible);
+export const trashedTabs = () =>
+  state.tabs.filter((t) => t.deletedAt && !t.purged).sort((a, b) => b.deletedAt - a.deletedAt);
+export const tabById = (id) => state.tabs.find((t) => t.id === id);
+export const activeTab = () => tabById(state.activeId) || visibleTabs()[0];
+export const splitTab = () => {
+  const t = state.prefs.splitId && tabById(state.prefs.splitId);
+  return t && isVisible(t) && t.id !== state.activeId ? t : null;
+};
+
+// Marca o quadro como alterado agora (resolve conflitos entre janelas)
 export function touch(tab) {
-  tab.updatedAt = Date.now();
+  tab.updatedAt = Math.max(Date.now(), (tab.updatedAt || 0) + 1);
 }
 
-// Mescla o estado local com o de outra janela: vence, quadro a quadro, quem mudou por último.
-// A aba ativa, o tema e as preferências de aparência continuam sendo escolhas desta janela.
-export function mergeStates(local, remote) {
-  const count = Math.max(local.tabs.length, remote.tabs.length);
-  const tabs = [];
-  for (let i = 0; i < count; i++) {
-    const a = local.tabs[i];
-    const b = remote.tabs[i];
-    tabs.push(!a ? b : !b ? a : (b.updatedAt > a.updatedAt ? b : a));
+const touchOrder = () => { state.orderAt = Math.max(Date.now(), state.orderAt + 1); };
+
+// ---------- Operações sobre quadros ----------
+export function nextBoardName() {
+  const names = new Set(visibleTabs().map((t) => t.name));
+  let n = 1;
+  while (names.has(`Quadro ${n}`)) n++;
+  return `Quadro ${n}`;
+}
+
+export function addTab({ name, content = '', afterId } = {}) {
+  if (visibleTabs().length >= MAX_TABS) return null;
+  const tab = freshTab((name || nextBoardName()).slice(0, MAX_TAB_NAME), content);
+  const at = afterId ? state.tabs.findIndex((t) => t.id === afterId) : -1;
+  state.tabs.splice(at === -1 ? state.tabs.length : at + 1, 0, tab);
+  state.tabs = enforcePinned(state.tabs);
+  touchOrder();
+  return tab;
+}
+
+export function duplicateTab(id) {
+  const src = tabById(id);
+  return src ? addTab({ name: `${src.name} (cópia)`, content: src.content, afterId: id }) : null;
+}
+
+export function removeTab(id) {
+  const tab = tabById(id);
+  if (!tab || !isVisible(tab)) return;
+  const visible = visibleTabs();
+  const idx = visible.findIndex((t) => t.id === id);
+
+  tab.deletedAt = Date.now();
+  touch(tab);
+  touchOrder();
+
+  if (visibleTabs().length === 0) addTab({ name: 'Quadro 1' });
+  if (state.activeId === id) {
+    const after = visibleTabs();
+    state.activeId = (after[Math.min(idx, after.length - 1)] || after[0]).id;
   }
+  if (state.prefs.splitId === id || state.prefs.splitId === state.activeId) state.prefs.splitId = null;
+}
+
+export function restoreTab(id) {
+  const tab = tabById(id);
+  if (!tab || !tab.deletedAt || tab.purged) return null;
+  tab.deletedAt = 0;
+  touch(tab);
+  state.tabs = enforcePinned(state.tabs);
+  touchOrder();
+  return tab;
+}
+
+// Exclusão definitiva: o texto some, mas fica um registro para que outras janelas também esqueçam
+export function purgeTab(id) {
+  const tab = tabById(id);
+  if (!tab) return;
+  tab.purged = true;
+  tab.content = '';
+  tab.deletedAt = tab.deletedAt || Date.now();
+  touch(tab);
+}
+
+// Move para a posição (na lista visível, sem contar o próprio quadro), respeitando os fixados
+export function moveTab(id, toIndex) {
+  const tab = tabById(id);
+  if (!tab || !isVisible(tab)) return;
+  const rest = visibleTabs().filter((t) => t.id !== id);
+  const pinnedCount = rest.filter((t) => t.pinned).length;
+  const min = tab.pinned ? 0 : pinnedCount;
+  const max = tab.pinned ? pinnedCount : rest.length;
+  rest.splice(Math.min(Math.max(toIndex, min), max), 0, tab);
+  state.tabs = [...rest, ...state.tabs.filter((t) => !isVisible(t))];
+  touchOrder();
+}
+
+export function setPinned(id, pinned) {
+  const tab = tabById(id);
+  if (!tab) return;
+  tab.pinned = pinned;
+  touch(tab);
+  state.tabs = enforcePinned(state.tabs);
+  if (!pinned) {
+    // ao desafixar, vai para o início dos não fixados
+    const rest = visibleTabs().filter((t) => t.id !== id);
+    const pinnedCount = rest.filter((t) => t.pinned).length;
+    rest.splice(pinnedCount, 0, tab);
+    state.tabs = [...rest, ...state.tabs.filter((t) => !isVisible(t))];
+  }
+  touchOrder();
+}
+
+export function setColor(id, color) {
+  const tab = tabById(id);
+  if (!tab) return;
+  tab.color = COLORS.includes(color) ? color : null;
+  touch(tab);
+}
+
+// ---------- Mesclagem entre janelas ----------
+// Quadro a quadro, por id: vence a versão alterada por último (inclusive exclusões).
+// A ordem vem do estado que reorganizou por último. Aba ativa, tema e preferências são desta janela.
+export function mergeStates(local, remote) {
+  const byId = new Map();
+  for (const t of [...remote.tabs, ...local.tabs]) {
+    const cur = byId.get(t.id);
+    if (!cur || t.updatedAt >= cur.updatedAt) byId.set(t.id, t);
+  }
+
+  const base = local.orderAt >= remote.orderAt ? local : remote;
+  const other = base === local ? remote : local;
+  const ids = [...base.tabs.map((t) => t.id), ...other.tabs.map((t) => t.id).filter((id) => !base.tabs.some((t) => t.id === id))];
+
+  let tabs = ids.map((id) => ({ ...byId.get(id) }));
+  tabs = pruneTombstones(tabs);
+  if (!tabs.some(isVisible)) tabs.push(freshTab('Quadro 1'));
+  tabs = enforcePinned(tabs);
+
+  const visible = tabs.filter(isVisible);
+  const activeId = visible.some((t) => t.id === local.activeId) ? local.activeId : visible[0].id;
+
   return {
     theme: local.theme,
-    prefs: local.prefs,
-    activeTabIndex: Math.min(local.activeTabIndex, tabs.length - 1),
-    tabs: tabs.map((t) => ({ ...t }))
+    prefs: { ...local.prefs },
+    activeId,
+    orderAt: Math.max(local.orderAt, remote.orderAt),
+    tabs
   };
 }

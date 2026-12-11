@@ -4,6 +4,8 @@ import { normalizeState } from './state.js';
 
 const DB_NAME = 'scriba';
 const STORE = 'kv';
+const SNAPSHOTS = 'snapshots';
+const MAX_SNAPSHOTS = 40; // por quadro
 const STATE_KEY = 'state';
 const PREV_KEY = 'state_prev';
 const LEGACY_KEY = 'scriba_state';
@@ -16,8 +18,14 @@ function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       if (!('indexedDB' in globalThis)) return reject(new Error('IndexedDB indisponível'));
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+      const req = indexedDB.open(DB_NAME, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+        if (!db.objectStoreNames.contains(SNAPSHOTS)) {
+          db.createObjectStore(SNAPSHOTS, { keyPath: 'id', autoIncrement: true }).createIndex('board', 'boardId');
+        }
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     }).catch((err) => { dbPromise = null; throw err; });
@@ -43,6 +51,53 @@ async function idbSet(key, value) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
+}
+
+// ---------- Histórico de versões (snapshots por quadro) ----------
+const reqToPromise = (req) => new Promise((resolve, reject) => {
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => reject(req.error);
+});
+
+// Devolve do mais novo para o mais antigo
+export async function listSnapshots(boardId) {
+  try {
+    const db = await openDb();
+    const all = await reqToPromise(db.transaction(SNAPSHOTS).objectStore(SNAPSHOTS).index('board').getAll(boardId));
+    return all.sort((a, b) => b.at - a.at || b.id - a.id);
+  } catch (_) {
+    return [];
+  }
+}
+
+// Guarda uma versão (ignora se for igual à última) e mantém só as MAX_SNAPSHOTS mais recentes
+export async function addSnapshot(boardId, content, reason = 'auto') {
+  if (!content || !content.trim()) return false;
+  try {
+    const existing = await listSnapshots(boardId);
+    if (existing[0]?.content === content) return false;
+
+    const db = await openDb();
+    const tx = db.transaction(SNAPSHOTS, 'readwrite');
+    const store = tx.objectStore(SNAPSHOTS);
+    store.add({ boardId, at: Date.now(), content, reason });
+    existing.slice(MAX_SNAPSHOTS - 1).forEach((old) => store.delete(old.id));
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error); });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function deleteSnapshots(boardId) {
+  try {
+    const existing = await listSnapshots(boardId);
+    if (!existing.length) return;
+    const db = await openDb();
+    const tx = db.transaction(SNAPSHOTS, 'readwrite');
+    existing.forEach((s) => tx.objectStore(SNAPSHOTS).delete(s.id));
+    await new Promise((resolve) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = resolve; });
+  } catch (_) { /* melhor esforço */ }
 }
 
 function readLegacy() {

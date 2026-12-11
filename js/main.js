@@ -2,15 +2,20 @@
 import { cleanFormatting, splitPhoneBlock, extractPhones, buildPhoneBlock } from './text.js';
 import {
   MAX_TAB_NAME, FONT_SIZE_MIN, FONT_SIZE_MAX,
-  createDefaultState, getState, setState, activeTab, touch, mergeStates
+  createDefaultState, getState, setState, activeTab, splitTab, tabById, visibleTabs, trashedTabs,
+  touch, mergeStates, addTab, duplicateTab, removeTab, restoreTab, purgeTab, moveTab, setPinned, setColor
 } from './state.js';
-import { loadStoredState, createStore, savePreviousState, requestPersistence } from './storage.js';
+import {
+  loadStoredState, createStore, savePreviousState, requestPersistence,
+  addSnapshot, listSnapshots, deleteSnapshots
+} from './storage.js';
 import { exportBackup, readBackupFile } from './backup.js';
 import {
   els, applyTheme, applyPrefs, onSystemThemeChange, togglePrefsPanel,
-  renderBoards, beginRename, updateStats, updateCursor, setSaveState, setOnline,
-  showToast, hideToast, setEditorText
+  renderBoards, renderSplit, beginRename, setPreview, setTrashCount, boardElement, getFocusedEditor,
+  updateStats, updateCursor, setSaveState, setOnline, showToast, hideToast, setEditorText
 } from './ui.js';
+import { openBoardMenu, openTrash, openHistory } from './panels.js';
 
 // ---------- Service Worker (PWA) ----------
 // Registrado antes de qualquer await: o evento "load" pode passar enquanto o estado carrega.
@@ -18,8 +23,9 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch((err) => console.log('Falha ao registrar ServiceWorker:', err));
 }
 
-const MAX_HISTORY = 50;
-let historyStack = []; // [{ tab, content }] para a funcionalidade de Desfazer
+const MAX_UNDO = 50;
+const AUTO_SNAPSHOT_MS = globalThis.__SCRIBA_SNAPSHOT_MS ?? 5 * 60 * 1000;
+const undoStack = []; // funções que desfazem a última ação (conteúdo, exclusão...)
 
 // ---------- Estado inicial (com migração do localStorage antigo) ----------
 const { state: stored, source } = await loadStoredState();
@@ -43,107 +49,265 @@ function save() {
   store.schedule();
 }
 
-// ---------- Render ----------
-const boardHandlers = { onSwitch: switchTab, onRename: renameTab };
+// ---------- Painéis e quadros ----------
+const editorFor = (tab) => (splitTab() && tab.id === splitTab().id ? els.editor2 : els.editor);
+const tabFor = (editor) => (editor === els.editor2 ? splitTab() : activeTab());
+
+// Mantém a divisão válida (quadro existe, está visível e não é o ativo)
+function sanitizeSplit() {
+  const s = getState();
+  if (s.prefs.splitId && !splitTab()) s.prefs.splitId = null;
+}
+
+function renderBoardList() {
+  sanitizeSplit();
+  const s = getState();
+  const visible = visibleTabs();
+  renderBoards(visible, s.activeId, splitTab()?.id ?? null, boardHandlers);
+  renderSplit(visible, s.activeId, splitTab());
+  setTrashCount(trashedTabs().length);
+}
+
+function syncEditors() {
+  els.editor.value = activeTab().content;
+  els.editor2.value = splitTab()?.content ?? '';
+}
 
 function renderAll() {
   const s = getState();
   applyTheme(s.theme);
   applyPrefs(s.prefs);
-  renderBoards(s.tabs, s.activeTabIndex, boardHandlers);
-  els.editor.value = activeTab().content;
+  renderBoardList();
+  syncEditors();
   updateStats();
   updateCursor();
 }
 
-function switchTab(index, { focusEditor = true } = {}) {
-  if (index === getState().activeTabIndex) {
-    if (focusEditor) els.editor.focus();
-    return;
+function switchTab(id, { focusEditor = true } = {}) {
+  const s = getState();
+  const target = tabById(id);
+  if (!target || target.deletedAt) return;
+  if (id !== s.activeId) {
+    // Escolher o quadro que está ao lado troca os dois de lugar
+    if (s.prefs.splitId === id) s.prefs.splitId = s.activeId;
+    s.activeId = id;
+    renderBoardList();
+    syncEditors();
+    updateStats();
+    updateCursor();
+    save();
   }
-  getState().activeTabIndex = index;
-  els.editor.value = activeTab().content;
-  renderBoards(getState().tabs, index, boardHandlers);
-  updateStats();
-  updateCursor();
-  save();
   if (focusEditor) els.editor.focus();
 }
 
-function renameTab(index) {
-  const tab = getState().tabs[index];
-  beginRename(index, tab.name, (newName) => {
+function newBoard({ name, content } = {}) {
+  const tab = addTab({ name, content });
+  if (!tab) return showToast('Limite de quadros atingido.');
+  getState().activeId = tab.id;
+  renderBoardList();
+  syncEditors();
+  updateStats();
+  save();
+  els.editor.focus();
+  return tab;
+}
+
+function renameTab(id) {
+  const tab = tabById(id);
+  if (!tab) return;
+  beginRename(id, tab.name, (newName) => {
     if (newName && newName.trim() !== '' && newName.trim() !== tab.name) {
       tab.name = newName.trim().slice(0, MAX_TAB_NAME);
       touch(tab);
       save();
     }
-    renderBoards(getState().tabs, getState().activeTabIndex, boardHandlers);
-    if (document.activeElement === document.body) els.editor.focus();
+    renderBoardList();
+    if (document.activeElement === document.body) getFocusedEditor().focus();
   });
 }
+
+function deleteBoard(id) {
+  const tab = tabById(id);
+  if (!tab) return;
+  const wasActive = getState().activeId === id;
+  const name = tab.name;
+  removeTab(id);
+  pushUndo(() => {
+    const t = restoreTab(id);
+    if (t && wasActive) getState().activeId = id;
+  });
+  renderBoardList();
+  syncEditors();
+  updateStats();
+  save();
+  showToast(`Quadro “${name}” movido para a lixeira.`, true);
+}
+
+function moveBoard(id, toIndex) {
+  moveTab(id, toIndex);
+  renderBoardList();
+  save();
+  boardElement(id)?.focus({ preventScroll: false });
+}
+
+function toggleSplit(forceId) {
+  const s = getState();
+  if (!forceId && splitTab()) {
+    s.prefs.splitId = null;
+  } else {
+    let id = forceId;
+    if (!id) {
+      const visible = visibleTabs();
+      const i = visible.findIndex((t) => t.id === s.activeId);
+      id = visible.length > 1 ? visible[(i + 1) % visible.length].id : addTab()?.id;
+    }
+    if (!id) return;
+    s.prefs.splitId = id;
+  }
+  renderBoardList();
+  syncEditors();
+  updateStats();
+  save();
+  (splitTab() ? els.editor2 : els.editor).focus();
+}
+
+function showBoardMenu(id, pos) {
+  const tab = tabById(id);
+  if (!tab) return;
+  const visible = visibleTabs();
+  const index = visible.findIndex((t) => t.id === id);
+  openBoardMenu(pos, { tab, index, count: visible.length, split: splitTab()?.id === id }, {
+    rename: () => renameTab(id),
+    pin: () => { setPinned(id, !tab.pinned); renderBoardList(); save(); },
+    duplicate: () => {
+      const copy = duplicateTab(id);
+      if (copy) switchTab(copy.id);
+      save();
+    },
+    openBeside: () => (splitTab()?.id === id ? toggleSplit() : id === getState().activeId ? toggleSplit() : toggleSplit(id)),
+    move: (dir) => moveBoard(id, index + dir),
+    color: (c) => { setColor(id, c); renderBoardList(); save(); },
+    remove: () => deleteBoard(id)
+  });
+}
+
+const boardHandlers = {
+  onSwitch: switchTab,
+  onRename: renameTab,
+  onDelete: deleteBoard,
+  onMove: moveBoard,
+  onMenu: showBoardMenu
+};
 
 // ---------- Outra janela alterou os dados ----------
 function handleRemoteChange(remote) {
   const merged = mergeStates(getState(), remote);
-  const before = els.editor.value;
+  const before = [els.editor.value, els.editor2.value];
   setState(merged);
-  const after = activeTab().content;
-  if (after !== before) {
-    const { selectionStart, selectionEnd } = els.editor;
-    els.editor.value = after;
-    els.editor.setSelectionRange(Math.min(selectionStart, after.length), Math.min(selectionEnd, after.length));
+  sanitizeSplit();
+
+  const after = [activeTab().content, splitTab()?.content ?? ''];
+  const changed = after[0] !== before[0] || after[1] !== before[1];
+  if (changed) {
+    [[els.editor, after[0]], [els.editor2, after[1]]].forEach(([ed, text]) => {
+      if (ed.value === text) return;
+      const { selectionStart, selectionEnd } = ed;
+      ed.value = text;
+      ed.setSelectionRange(Math.min(selectionStart, text.length), Math.min(selectionEnd, text.length));
+    });
     updateStats();
     showToast('Quadro atualizado a partir de outra janela.');
   }
   // Não interrompe quem está renomeando um quadro
-  if (!els.tabsBar.querySelector('input')) renderBoards(merged.tabs, merged.activeTabIndex, boardHandlers);
+  if (!els.tabsBar.querySelector('input')) renderBoardList();
+  else setTrashCount(trashedTabs().length);
 }
 
-// ---------- Histórico (Desfazer por aba) ----------
-function pushHistory() {
-  historyStack.push({ tab: getState().activeTabIndex, content: activeTab().content });
-  if (historyStack.length > MAX_HISTORY) historyStack.shift();
+// ---------- Desfazer e versões ----------
+function pushUndo(fn) {
+  undoStack.push(fn);
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+}
+
+// Guarda o texto atual do quadro para poder voltar (Desfazer) e como versão no histórico
+function pushContentUndo(tab, reason) {
+  const { id, content } = tab;
+  addSnapshot(id, content, reason);
+  pushUndo(() => {
+    const t = tabById(id);
+    if (!t || t.deletedAt) return;
+    t.content = content;
+    touch(t);
+    getState().activeId = id;
+  });
 }
 
 els.undoBtn.addEventListener('click', () => {
-  const entry = historyStack.pop();
-  const tab = entry && getState().tabs[entry.tab];
-  if (!tab) return;
-  tab.content = entry.content;
-  touch(tab);
-  getState().activeTabIndex = entry.tab;
+  const fn = undoStack.pop();
+  if (!fn) return;
+  fn();
+  sanitizeSplit();
   renderAll();
   save();
   hideToast();
-  els.editor.focus();
+  getFocusedEditor().focus();
 });
 
-// ---------- Editor ----------
-els.editor.addEventListener('input', () => {
-  const tab = activeTab();
-  tab.content = els.editor.value;
+// Versão automática a cada poucos minutos de edição
+const lastAuto = new Map(); // id -> { at, content }
+function maybeAutoSnapshot(tab) {
+  if (!tab || !tab.content.trim()) return;
+  const now = Date.now();
+  const last = lastAuto.get(tab.id);
+  if (!last) return lastAuto.set(tab.id, { at: now, content: tab.content });
+  if (now - last.at >= AUTO_SNAPSHOT_MS && last.content !== tab.content) {
+    addSnapshot(tab.id, tab.content, 'auto');
+    lastAuto.set(tab.id, { at: now, content: tab.content });
+  }
+}
+
+els.historyBtn.addEventListener('click', async () => {
+  const tab = tabFor(getFocusedEditor());
+  if (!tab) return;
+  const editor = editorFor(tab);
+  openHistory(tab.name, await listSnapshots(tab.id), {
+    onRestore: (snap) => {
+      if (snap.content === tab.content) return showToast('Esta já é a versão atual.');
+      pushContentUndo(tab, 'restaurar');
+      tab.content = snap.content;
+      touch(tab);
+      editor.value = snap.content;
+      setPreview(tab.id, snap.content);
+      updateStats();
+      save();
+      showToast('Versão restaurada.', true);
+    }
+  });
+});
+
+// ---------- Editores ----------
+function onEditorInput(editor) {
+  const tab = tabFor(editor);
+  if (!tab) return;
+  tab.content = editor.value;
   touch(tab);
+  setPreview(tab.id, tab.content);
   updateStats();
   updateCursor();
   save();
-  // A prévia na lista lateral acompanha o que se digita
-  const preview = els.tabsBar.children[getState().activeTabIndex]?.querySelector('.board-preview');
-  if (preview) {
-    const line = tab.content.split('\n').find((l) => l.trim() !== '');
-    preview.textContent = line ? line.trim().slice(0, 80) : 'Vazio';
-    preview.classList.toggle('is-empty', !line);
-  }
-});
+  maybeAutoSnapshot(tab);
+}
+els.editor.addEventListener('input', () => onEditorInput(els.editor));
+els.editor2.addEventListener('input', () => onEditorInput(els.editor2));
 
 document.addEventListener('selectionchange', () => {
-  if (document.activeElement === els.editor) updateCursor();
+  if ([els.editor, els.editor2].includes(document.activeElement)) updateCursor();
 });
 
-// ---------- Ações ----------
+// ---------- Ações de texto (agem sobre o painel em foco) ----------
 els.copyCleanBtn.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(cleanFormatting(els.editor.value));
+    await navigator.clipboard.writeText(cleanFormatting(getFocusedEditor().value));
     showToast('Texto limpo copiado para a área de transferência!');
   } catch (_) {
     showToast('⚠️ Não foi possível copiar. Verifique a permissão da área de transferência.');
@@ -151,33 +315,77 @@ els.copyCleanBtn.addEventListener('click', async () => {
 });
 
 els.cleanFormattingBtn.addEventListener('click', () => {
-  const cleaned = cleanFormatting(els.editor.value);
-  if (cleaned === els.editor.value) return showToast('O texto já está limpo.');
-  pushHistory();
-  setEditorText(cleaned);
+  const editor = getFocusedEditor();
+  const cleaned = cleanFormatting(editor.value);
+  if (cleaned === editor.value) return showToast('O texto já está limpo.');
+  pushContentUndo(tabFor(editor), 'formatar');
+  setEditorText(cleaned, editor);
   showToast('Formatação limpa!', true);
 });
 
 els.highlightPhonesBtn.addEventListener('click', () => {
-  const { body, hadBlock } = splitPhoneBlock(els.editor.value);
+  const editor = getFocusedEditor();
+  const { body, hadBlock } = splitPhoneBlock(editor.value);
   const phones = extractPhones(body);
   if (phones.length === 0) return showToast('Nenhum número de telefone encontrado.');
 
   const next = buildPhoneBlock(body, phones);
-  if (next === els.editor.value) return showToast('A lista de telefones já está atualizada.');
+  if (next === editor.value) return showToast('A lista de telefones já está atualizada.');
 
-  pushHistory();
-  setEditorText(next);
+  pushContentUndo(tabFor(editor), 'telefones');
+  setEditorText(next, editor);
   showToast(hadBlock ? 'Lista de telefones atualizada!' : 'Telefones listados ao final do texto!', true);
 });
 
 function clearBoard() {
-  if (!els.editor.value) return;
-  pushHistory();
-  setEditorText('');
+  const editor = getFocusedEditor();
+  if (!editor.value) return;
+  pushContentUndo(tabFor(editor), 'limpar');
+  setEditorText('', editor);
   showToast('Quadro limpo!', true);
 }
 els.clearBoardBtn.addEventListener('click', clearBoard);
+
+// ---------- Barra lateral, divisão e lixeira ----------
+els.newBoardBtn.addEventListener('click', () => newBoard());
+els.splitBtn.addEventListener('click', () => toggleSplit());
+els.closeSplitBtn.addEventListener('click', () => toggleSplit());
+els.sideSelect.addEventListener('change', () => {
+  getState().prefs.splitId = els.sideSelect.value;
+  renderBoardList();
+  syncEditors();
+  updateStats();
+  save();
+});
+
+els.trashBtn.addEventListener('click', () => {
+  openTrash(trashedTabs, {
+    onRestore: (id) => {
+      const t = restoreTab(id);
+      if (!t) return;
+      getState().activeId = id;
+      renderBoardList();
+      syncEditors();
+      updateStats();
+      save();
+      showToast(`Quadro “${t.name}” restaurado.`);
+    },
+    onPurge: (id) => {
+      purgeTab(id);
+      deleteSnapshots(id);
+      setTrashCount(trashedTabs().length);
+      save();
+    },
+    onEmpty: () => {
+      const items = trashedTabs();
+      if (!items.length || !confirm(`Excluir definitivamente ${items.length} quadro(s)? Isso não pode ser desfeito.`)) return false;
+      items.forEach((t) => { purgeTab(t.id); deleteSnapshots(t.id); });
+      setTrashCount(0);
+      save();
+      return true;
+    }
+  });
+});
 
 // ---------- Aparência ----------
 function setPrefs(patch) {
@@ -233,16 +441,27 @@ els.fileImportInput.addEventListener('change', async (e) => {
   els.fileImportInput.value = ''; // permite escolher o mesmo arquivo de novo
 
   if (!imported) return showToast('⚠️ O arquivo selecionado não contém um backup válido do Scriba.');
+  const count = imported.tabs.filter((t) => !t.deletedAt).length;
   const ok = confirm(
-    `Restaurar este backup (${imported.tabs.length} quadros)?\n\n` +
+    `Restaurar este backup (${count} quadros)?\n\n` +
     'Todo o conteúdo atual será substituído. Uma cópia do estado atual fica guardada automaticamente.'
   );
   if (!ok) return;
 
-  await savePreviousState(getState());
+  const current = getState();
+  await savePreviousState(current);
+  const now = Date.now();
   imported.tabs.forEach(touch); // o backup restaurado vence em outras janelas abertas
+  // Quadros que não estão no backup viram "excluídos de vez", para sumirem também das outras janelas
+  const keep = new Set(imported.tabs.map((t) => t.id));
+  current.tabs.filter((t) => !keep.has(t.id) && !t.purged).forEach((t) => {
+    imported.tabs.push({ ...t, content: '', purged: true, deletedAt: t.deletedAt || now, updatedAt: now + 1 });
+  });
+  imported.orderAt = now + 1;
+  imported.theme = current.theme;
+  imported.prefs = { ...current.prefs, splitId: null };
   setState(imported);
-  historyStack = [];
+  undoStack.length = 0;
   renderAll();
   save();
   showToast('✅ Quadros restaurados com sucesso!');
@@ -262,16 +481,22 @@ document.addEventListener('keydown', (e) => {
   } else if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyB') {
     e.preventDefault();
     els.sidebarToggleBtn.click();
-  } else if (e.altKey && !mod && /^Digit[1-9]$/.test(e.code)) {
-    const index = Number(e.code.slice(5)) - 1;
-    if (index < getState().tabs.length) {
+  } else if (mod && !e.shiftKey && !e.altKey && e.code === 'Backslash') {
+    e.preventDefault();
+    toggleSplit();
+  } else if (e.altKey && !mod && !e.shiftKey && e.code === 'KeyN') {
+    e.preventDefault();
+    newBoard();
+  } else if (e.altKey && !mod && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+    const tab = visibleTabs()[Number(e.code.slice(5)) - 1];
+    if (tab) {
       e.preventDefault();
-      switchTab(index);
+      switchTab(tab.id);
     }
   } else if (e.key === 'F2' && !inField) {
     e.preventDefault();
-    renameTab(getState().activeTabIndex);
-  } else if (mod && document.activeElement === els.editor && !e.altKey) {
+    renameTab(getState().activeId);
+  } else if (mod && [els.editor, els.editor2].includes(document.activeElement) && !e.altKey) {
     // Zoom do texto só dentro do editor (fora dele vale o zoom do navegador)
     const size = getState().prefs.fontSize;
     if (e.key === '+' || e.key === '=') { e.preventDefault(); setFontSize(size + 1); }

@@ -26,6 +26,17 @@
         <h1 class="app-title">Scriba</h1>
       </div>
       <nav class="boards" id="tabsBar" role="tablist" aria-orientation="vertical" aria-label="Quadros"></nav>
+      <div class="side-foot">
+        <button id="newBoardBtn" class="side-btn" title="Novo quadro (Alt+N)">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Novo quadro</span>
+        </button>
+        <button id="trashBtn" class="side-btn" title="Lixeira">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+          <span>Lixeira</span>
+          <span id="trashCount" class="count" hidden>0</span>
+        </button>
+      </div>
     </aside>
 
     <section class="workspace">
@@ -45,6 +56,15 @@
           </button>
           <button id="highlightPhonesBtn" class="btn icon-btn" data-tip="Listar telefones do quadro" aria-label="Listar telefones do quadro">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+          </button>
+        </div>
+
+        <div class="group" role="group" aria-label="Quadro">
+          <button id="historyBtn" class="btn icon-btn" data-tip="Versões anteriores do quadro" aria-label="Versões anteriores do quadro">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+          </button>
+          <button id="splitBtn" class="btn icon-btn" data-tip="Dividir a tela em dois quadros (Ctrl+\)" aria-label="Dividir a tela em dois quadros" aria-pressed="false">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
           </button>
         </div>
 
@@ -100,18 +120,35 @@
         </div>
       </header>
 
-      <main class="editor-wrap">
-        <textarea id="editor" aria-label="Texto do quadro" spellcheck="true" autofocus></textarea>
-        <div class="empty-hint" id="emptyHint" hidden>
-          <p class="empty-title">Escreva ou cole aqui.</p>
-          <p class="empty-sub">Tudo fica salvo neste navegador, mesmo sem internet.</p>
-          <dl class="keys">
-            <div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dt><dd>Copiar texto limpo</dd></div>
-            <div><dt><kbd>Alt</kbd> <kbd>1</kbd>–<kbd>9</kbd></dt><dd>Trocar de quadro</dd></div>
-            <div><dt><kbd>F2</kbd></dt><dd>Renomear quadro</dd></div>
-            <div><dt><kbd>Ctrl</kbd> <kbd>B</kbd></dt><dd>Mostrar ou ocultar quadros</dd></div>
-          </dl>
-        </div>
+      <main class="editor-wrap" id="editorWrap">
+        <section class="pane" id="paneMain">
+          <div class="pane-head" id="paneMainHead" hidden><span id="paneMainName"></span></div>
+          <div class="pane-body">
+            <textarea id="editor" aria-label="Texto do quadro" spellcheck="true" autofocus></textarea>
+            <div class="empty-hint" id="emptyHint" hidden>
+              <p class="empty-title">Escreva ou cole aqui.</p>
+              <p class="empty-sub">Tudo fica salvo neste navegador, mesmo sem internet.</p>
+              <dl class="keys">
+                <div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dt><dd>Copiar texto limpo</dd></div>
+                <div><dt><kbd>Alt</kbd> <kbd>N</kbd></dt><dd>Novo quadro</dd></div>
+                <div><dt><kbd>Alt</kbd> <kbd>1</kbd>–<kbd>9</kbd></dt><dd>Trocar de quadro</dd></div>
+                <div><dt><kbd>Ctrl</kbd> <kbd>\</kbd></dt><dd>Dividir a tela</dd></div>
+                <div><dt><kbd>F2</kbd></dt><dd>Renomear quadro</dd></div>
+              </dl>
+            </div>
+          </div>
+        </section>
+        <section class="pane" id="paneSide" hidden>
+          <div class="pane-head">
+            <select id="sideSelect" aria-label="Quadro ao lado"></select>
+            <button id="closeSplitBtn" class="btn pane-close" aria-label="Fechar a divisão" title="Fechar a divisão">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+          <div class="pane-body">
+            <textarea id="editor2" aria-label="Texto do quadro ao lado" spellcheck="true"></textarea>
+          </div>
+        </section>
       </main>
 
       <footer class="statusbar">
@@ -124,6 +161,33 @@
       </footer>
     </section>
   </div>
+
+  <div id="boardMenu" class="menu" role="menu" hidden></div>
+
+  <dialog id="trashDialog" class="dialog" aria-labelledby="trashTitle">
+    <header class="dlg-head">
+      <h2 id="trashTitle">Lixeira</h2>
+      <button class="btn icon-btn" data-close aria-label="Fechar">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <p class="dlg-note">Os quadros excluídos ficam aqui por 30 dias.</p>
+    <ul id="trashList" class="dlg-list"></ul>
+    <footer class="dlg-foot">
+      <button id="emptyTrashBtn" class="text-btn danger">Esvaziar lixeira</button>
+    </footer>
+  </dialog>
+
+  <dialog id="historyDialog" class="dialog" aria-labelledby="historyTitle">
+    <header class="dlg-head">
+      <h2 id="historyTitle">Versões anteriores</h2>
+      <button class="btn icon-btn" data-close aria-label="Fechar">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <p class="dlg-note" id="historyNote"></p>
+    <ul id="historyList" class="dlg-list"></ul>
+  </dialog>
 
   <!-- Toast de notificação (com botão Desfazer) -->
   <div id="toast" class="toast hidden">
