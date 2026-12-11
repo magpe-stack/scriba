@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scriba-v3';
+const CACHE_NAME = 'scriba-v4';
 const ASSETS = [
   './',
   './index.html',

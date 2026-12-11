@@ -113,7 +113,7 @@ export async function requestPersistence() {
 }
 
 // Salvamento com debounce + sincronização entre janelas
-export function createStore({ getState, onError, onRemoteChange }) {
+export function createStore({ getState, onError, onSaved, onRemoteChange }) {
   const id = Math.random().toString(36).slice(2);
   const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('scriba-sync') : null;
   let timer = null;
@@ -130,7 +130,10 @@ export function createStore({ getState, onError, onRemoteChange }) {
       await writeState(getState());
       writes++;
       failed = false;
-      if (!pending) clearUnsaved();
+      if (!pending) {
+        clearUnsaved();
+        onSaved?.();
+      }
       channel?.postMessage({ from: id });
     } catch (err) {
       pending = true;

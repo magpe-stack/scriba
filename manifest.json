@@ -4,8 +4,8 @@
   "description": "Lousa rápida para digitação instantânea e rascunhos temporários.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#1e293b",
+  "background_color": "#0f1613",
+  "theme_color": "#131c18",
   "orientation": "any",
   "icons": [
     {
