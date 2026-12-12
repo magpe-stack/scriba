@@ -14,9 +14,8 @@ export function safeName(name, fallback = tr('Quadro')) {
 
 export const exportFileName = (tab, kind) => `${safeName(tab.name)}.${kind}`;
 
-export function exportBoard(tab, kind) {
-  const body = kind === 'md' ? `# ${tab.name}\n\n${tab.content}\n` : tab.content;
-  const blob = new Blob([body], { type: kind === 'md' ? 'text/markdown' : 'text/plain' });
+export function exportBoard(tab, kind = 'txt') {
+  const blob = new Blob([tab.content], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

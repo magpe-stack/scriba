@@ -1,4 +1,4 @@
-import { tr, dateLocale, setLang, lang, translateDom } from './i18n.js';
+import { tr, setLang, lang, translateDom } from './i18n.js';
 // Ponto de entrada: liga estado, armazenamento e interface.
 import {
   cleanFormatting,
@@ -47,7 +47,7 @@ import {
 import { exportBackup, readBackupFile } from './backup.js';
 import * as privacy from './privacy.js';
 import { exportBoard, readTextFile, boardNameFromFile, initDrop } from './files.js';
-import * as autobackup from './autobackup.js';
+import * as backupFolder from './backupfolder.js';
 import {
   els,
   applyTheme,
@@ -130,7 +130,6 @@ const store = createStore({
   },
   onSaved: () => {
     setSaveState('saved');
-    autobackup.notify();
   },
   onRemoteChange: handleRemoteChange,
   serialize: privacy.serializeState,
@@ -375,7 +374,7 @@ function showBoardMenu(id, pos) {
       },
       privacy: () => openPrivacy(id),
       exportTxt: () => exportOne(id, 'txt'),
-      exportMd: () => exportOne(id, 'md'),
+      openTxt: () => els.textImportInput.click(),
       remove: () => deleteBoard(id)
     }
   );
@@ -651,8 +650,13 @@ function paletteCommands() {
     { label: tr('Versões anteriores do quadro'), keys: tr('historico restaurar'), run: () => els.historyBtn.click() },
     { label: tr('Abrir a lixeira'), run: () => els.trashBtn.click() },
     { label: tr('Gerenciar snippets'), keys: tr('atalhos de texto modelos'), run: () => openSnippets(save) },
-    { label: tr('Salvar backup no computador'), keys: 'exportar', run: () => els.exportBtn.click() },
-    { label: tr('Carregar backup'), keys: tr('importar restaurar'), run: () => els.importBtn.click() },
+    { label: tr('Fazer backup'), keys: tr('salvar exportar copia'), run: () => els.backupBtn.click() },
+    { label: tr('Abrir backup'), keys: tr('importar restaurar'), run: () => els.openBackupBtn.click() },
+    {
+      label: tr('Trocar a pasta do backup…'),
+      keys: tr('pasta copia seguranca'),
+      run: () => changeBackupFolder()
+    },
     {
       label: tr('Privacidade do quadro…'),
       keys: tr('senha proteger cifrar limpeza automatica expirar'),
@@ -665,21 +669,11 @@ function paletteCommands() {
       run: () => exportOne(getState().activeId, 'txt')
     },
     {
-      label: tr('Exportar quadro como .md'),
-      keys: tr('salvar arquivo markdown'),
-      run: () => exportOne(getState().activeId, 'md')
-    },
-    {
-      label: tr('Importar arquivo de texto…'),
-      keys: tr('abrir arquivo txt md'),
+      label: tr('Abrir arquivo .txt…'),
+      keys: tr('importar arquivo texto'),
       run: () => els.textImportInput.click()
     },
     { label: tr('Instalar o Scriba como aplicativo'), keys: tr('pwa desktop atalho'), run: installApp },
-    {
-      label: tr('Backup automático em pasta…'),
-      keys: tr('pasta copia seguranca'),
-      run: () => els.autoBackupBtn.click()
-    },
     {
       label: tr('Mostrar ou ocultar a lista de quadros'),
       hint: 'Ctrl+B',
@@ -948,16 +942,55 @@ window.addEventListener('offline', () => setOnline(false));
 setOnline(navigator.onLine);
 
 // ---------- Backup ----------
-els.exportBtn.addEventListener('click', async () => {
+// Dois botões: "Fazer backup" grava Scriba_AAAA-MM-DD.json na pasta escolhida (no mesmo dia, substitui;
+// no dia seguinte, cria outro arquivo) e "Abrir backup" restaura a partir de um arquivo.
+await backupFolder.init();
+
+async function makeBackup() {
   try {
-    exportBackup(await privacy.serializeState(getState()));
-    showToast(tr('Backup dos quadros salvo com sucesso!'));
+    if (!backupFolder.isSupported()) {
+      // Sem acesso a pastas (Firefox, Safari): baixa o arquivo com o nome do dia
+      exportBackup(await privacy.serializeState(getState()), backupFolder.backupFileName());
+      return showToast(
+        tr('Backup baixado como {name}. Este navegador não deixa escolher a pasta.', {
+          name: backupFolder.backupFileName()
+        })
+      );
+    }
+    if (!(await backupFolder.ensureFolder())) return; // o pedido de permissão precisa vir direto do clique
+    const text = JSON.stringify(await privacy.serializeState(getState()), null, 2);
+    const { name, replaced } = await backupFolder.saveToday(text);
+    showToast(
+      tr(replaced ? 'Backup de hoje atualizado: {name}' : 'Backup salvo: {name}', { name }) +
+        ` (${backupFolder.folderName() || tr('pasta escolhida')})`
+    );
   } catch (_) {
     showToast(tr('⚠️ Erro ao gerar o backup dos quadros.'));
   }
-});
+}
 
-els.importBtn.addEventListener('click', () => els.fileImportInput.click());
+async function changeBackupFolder() {
+  if (!backupFolder.isSupported()) return showToast(tr('Este navegador não deixa escolher a pasta do backup.'));
+  try {
+    if (await backupFolder.ensureFolder({ choose: true })) {
+      showToast(tr('Pasta do backup: {name}', { name: backupFolder.folderName() || tr('pasta escolhida') }));
+    }
+  } catch (_) {
+    showToast(tr('⚠️ Não foi possível usar essa pasta.'));
+  }
+}
+
+els.backupBtn.addEventListener('click', makeBackup);
+
+els.openBackupBtn.addEventListener('click', async () => {
+  if (!backupFolder.isSupported()) return els.fileImportInput.click();
+  try {
+    const file = await backupFolder.pickBackupFile();
+    if (file) importBackupFile(file);
+  } catch (_) {
+    els.fileImportInput.click();
+  }
+});
 
 els.fileImportInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
@@ -1282,67 +1315,6 @@ setInterval(runExpiry, globalThis.__SCRIBA_EXPIRY_MS ?? 30000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') runExpiry();
 });
-
-// ---------- Backup automático em pasta ----------
-const ab = { dialog: document.getElementById('backupDialog') };
-const abEl = (id) => document.getElementById(id);
-
-function renderBackupState() {
-  const st = autobackup.status();
-  const folderName = st.name || tr('selecionada');
-  els.autoBackupBtn.dataset.state = st.state;
-  const when = st.lastAt
-    ? new Date(st.lastAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })
-    : null;
-  const text = {
-    unsupported: tr(
-      'Este navegador não permite escolher uma pasta para o backup automático. Use Chrome ou Edge no computador, ou o botão de backup manual.'
-    ),
-    off: tr('Desligado. Escolha uma pasta e o Scriba salva uma cópia dos quadros sempre que algo muda.'),
-    'needs-permission': tr('Pasta “{name}”. O navegador pediu uma nova autorização para continuar gravando.', {
-      name: folderName
-    }),
-    on:
-      tr('Ligado: pasta “{name}”.', { name: folderName }) +
-      (when ? tr(' Último backup às {t}.', { t: when }) : tr(' Ainda sem backup nesta sessão.')),
-    error: tr('Pasta “{name}”. Não foi possível gravar: {err}', { name: folderName, err: st.error })
-  }[st.state];
-  abEl('abStatus').textContent = text;
-  abEl('abChoose').hidden = st.state === 'unsupported';
-  abEl('abChoose').textContent = st.state === 'off' ? tr('Escolher pasta') : tr('Trocar pasta');
-  abEl('abGrant').hidden = st.state !== 'needs-permission';
-  abEl('abNow').hidden = !['on', 'error'].includes(st.state);
-  abEl('abOff').hidden = ['off', 'unsupported'].includes(st.state);
-}
-autobackup.onChange(renderBackupState);
-await autobackup.init(() => privacy.serializeState(getState()));
-renderBackupState();
-
-els.autoBackupBtn.addEventListener('click', () => {
-  renderBackupState();
-  if (!ab.dialog.open) ab.dialog.showModal();
-});
-ab.dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => ab.dialog.close()));
-ab.dialog.addEventListener('click', (e) => {
-  if (e.target === ab.dialog) ab.dialog.close();
-});
-abEl('abChoose').addEventListener('click', async () => {
-  try {
-    await autobackup.choose();
-    await autobackup.runNow();
-    showToast(tr('Backup automático ligado.'));
-  } catch (err) {
-    if (err?.name !== 'AbortError') showToast(tr('⚠️ Não foi possível usar essa pasta.'));
-  }
-});
-abEl('abGrant').addEventListener('click', async () => {
-  await autobackup.grant();
-  await autobackup.runNow();
-});
-abEl('abNow').addEventListener('click', async () => {
-  showToast((await autobackup.runNow()) ? tr('Backup feito na pasta.') : tr('⚠️ Não foi possível fazer o backup.'));
-});
-abEl('abOff').addEventListener('click', () => autobackup.disable());
 
 // ---------- PWA: nova versão, selo offline, instalação, atalhos e arquivos abertos pelo sistema ----------
 globalThis.__scribaUpdateReady = () => {

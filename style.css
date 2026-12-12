@@ -969,16 +969,6 @@ kbd {
 .priv-sec .seg-field { margin-top: 10px; }
 .priv-sec .seg { position: relative; }
 
-.ab-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 12px; }
-
-#autoBackupBtn { position: relative; }
-#autoBackupBtn .state-dot {
-  position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%;
-  background: transparent; pointer-events: none;
-}
-#autoBackupBtn[data-state="on"] .state-dot { background: #3f9b6b; }
-#autoBackupBtn[data-state="needs-permission"] .state-dot { background: var(--mark); }
-#autoBackupBtn[data-state="error"] .state-dot { background: var(--danger); }
 
 body.dropping .editor-wrap::after,
 body.dropping .sidebar::after {

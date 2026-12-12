@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0
+
+- Backup simplificado: dois botões, **Fazer backup** e **Abrir backup**. O arquivo se chama `Scriba_AAAA-MM-DD.json`, é substituído no mesmo dia e um novo é criado no dia seguinte. Removidos o backup automático por tempo e a janela de configuração.
+- Menu do quadro: removido *Exportar como .md*; adicionado *Abrir arquivo .txt…*.
+
 ## 2.0.0
 
 ### Correções

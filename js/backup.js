@@ -1,12 +1,12 @@
 // Backup manual em arquivo JSON.
 import { normalizeState } from './state.js';
 
-export function exportBackup(state) {
+export function exportBackup(state, fileName) {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Scriba_Backup_${new Date().toISOString().split('T')[0]}.json`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();

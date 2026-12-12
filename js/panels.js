@@ -92,7 +92,7 @@ export function openBoardMenu({ x, y, anchor }, info, actions) {
     sep(),
     item(tr('Privacidade…'), actions.privacy),
     item(tr('Exportar como .txt'), actions.exportTxt),
-    item(tr('Exportar como .md'), actions.exportMd),
+    item(tr('Abrir arquivo .txt…'), actions.openTxt),
     sep(),
     item(tr('Excluir'), actions.remove, { danger: true, hint: 'Del' })
   );

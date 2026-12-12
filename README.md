@@ -13,7 +13,8 @@ Lousa rápida para digitação instantânea. Funciona no navegador, instala como
 - **Texto:** transformações (maiúsculas, ordenar, remover repetidas, numerar…), listas de tarefas, snippets (`/data`, `/hora`…), colar como texto limpo.
 - **Dados destacados no texto:** links, e-mails, CPF e CNPJ (validados), telefones, valores em R$ e datas. `Ctrl+clique` abre ações (ligar, WhatsApp, escrever e-mail, abrir link) e cada tipo pode virar uma lista no fim do quadro.
 - **Privacidade:** senha por quadro (AES-256 no navegador), bloqueio automático por inatividade e limpeza automática depois de 1 hora, 24 horas ou 7 dias.
-- **Arquivos:** exportar o quadro em `.txt` ou `.md`, arrastar arquivos de texto para dentro do app, backup manual em `.json` e **backup automático em uma pasta** (Chrome e Edge).
+- **Backup:** o botão **Fazer backup** salva `Scriba_AAAA-MM-DD.json` na pasta que você escolher (Chrome e Edge). No mesmo dia o arquivo é substituído; no dia seguinte nasce um arquivo novo e os anteriores ficam guardados. O botão **Abrir backup** restaura a partir de um arquivo. Para trocar a pasta, use *Trocar a pasta do backup…* na paleta (`Ctrl+K`). Em navegadores sem acesso a pastas, o arquivo é baixado.
+- **Arquivos de texto:** no menu do quadro, *Exportar como .txt* e *Abrir arquivo .txt…* (abre em um novo quadro). Também dá para arrastar arquivos de texto para dentro do app.
 - **PWA:** instalável, atalhos do ícone, aviso de nova versão, abre arquivos de texto pelo sistema e barra de título integrada.
 - **Várias janelas** sincronizadas entre si, sem perder edições.
 
@@ -66,7 +67,7 @@ npm run format       # Prettier
 
 ## English
 
-Scriba is an offline-first, desktop-first scratchpad PWA: unlimited boards, command palette (`Ctrl+K`), find and replace with regex, highlighting of links, emails, CPF/CNPJ, phone numbers, amounts and dates, per-board encryption (AES-256, in the browser), automatic clearing, text-file export/drag-and-drop and automatic backups to a folder. Data never leaves your computer. The interface follows your browser language (Portuguese or English) and can be switched under *Appearance*.
+Scriba is an offline-first, desktop-first scratchpad PWA: unlimited boards, command palette (`Ctrl+K`), find and replace with regex, highlighting of links, emails, CPF/CNPJ, phone numbers, amounts and dates, per-board encryption (AES-256, in the browser), automatic clearing, text-file export/open/drag-and-drop and one-click daily backups to a folder (`Scriba_YYYY-MM-DD.json`: overwritten within the same day, a new file the next day). Data never leaves your computer. The interface follows your browser language (Portuguese or English) and can be switched under *Appearance*.
 
 ## Licença
 
