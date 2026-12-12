@@ -29,6 +29,8 @@ export const els = {
   extractBtn: $('extractBtn'),
   clearBoardBtn: $('clearBoardBtn'),
   exportBtn: $('exportBtn'),
+  autoBackupBtn: $('autoBackupBtn'),
+  textImportInput: $('textImportInput'),
   importBtn: $('importBtn'),
   fileImportInput: $('fileImportInput'),
   prefsBtn: $('prefsBtn'),
@@ -104,6 +106,9 @@ let handlers = null;
 const PIN_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>';
 const MORE_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>';
 
+const LOCK_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const CLOCK_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>';
+
 export function previewOf(content) {
   const line = content.split('\n').find((l) => l.trim() !== '');
   return line ? line.trim().slice(0, 80) : '';
@@ -111,7 +116,7 @@ export function previewOf(content) {
 
 export function setPreview(id, content) {
   const el = els.tabsBar.querySelector(`.board[data-id="${CSS.escape(id)}"] .board-preview`);
-  if (!el) return;
+  if (!el || el.dataset.locked) return;
   const text = previewOf(content);
   el.textContent = text || 'Vazio';
   el.classList.toggle('is-empty', !text);
@@ -154,6 +159,21 @@ export function renderBoards(tabs, activeId, secondaryId, h) {
     name.textContent = tab.name;
     top.append(name);
 
+    if (tab.locked) {
+      const lock = document.createElement('span');
+      lock.className = 'board-flag';
+      lock.title = 'Protegido por senha';
+      lock.innerHTML = LOCK_SVG;
+      top.append(lock);
+    }
+    if (tab.expiresAt) {
+      const clock = document.createElement('span');
+      clock.className = 'board-flag';
+      clock.title = 'Será limpo automaticamente';
+      clock.innerHTML = CLOCK_SVG;
+      top.append(clock);
+    }
+
     if (tab.pinned) {
       const pin = document.createElement('span');
       pin.className = 'board-pin';
@@ -176,9 +196,10 @@ export function renderBoards(tabs, activeId, secondaryId, h) {
     top.append(more);
 
     const preview = document.createElement('span');
-    const text = previewOf(tab.content);
-    preview.className = `board-preview${text ? '' : ' is-empty'}`;
-    preview.textContent = text || 'Vazio';
+    const text = tab.locked ? '' : previewOf(tab.content);
+    preview.className = `board-preview${text || tab.locked ? '' : ' is-empty'}`;
+    preview.textContent = tab.locked ? 'Protegido por senha' : text || 'Vazio';
+    if (tab.locked) preview.dataset.locked = '1';
 
     el.append(top, preview);
     el.addEventListener('click', () => handlers.onSwitch(tab.id, { focusEditor: true }));

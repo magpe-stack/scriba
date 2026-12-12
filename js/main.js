@@ -6,13 +6,17 @@ import {
 import {
   MAX_TAB_NAME, FONT_SIZE_MIN, FONT_SIZE_MAX,
   createDefaultState, getState, setState, activeTab, splitTab, tabById, visibleTabs, trashedTabs, visibleSnippets,
-  touch, mergeStates, addTab, duplicateTab, removeTab, restoreTab, purgeTab, moveTab, setPinned, setColor
+  touch, mergeStates, addTab, duplicateTab, removeTab, restoreTab, purgeTab, moveTab, setPinned, setColor,
+  setExpiry, expiredTabs
 } from './state.js';
 import {
   loadStoredState, createStore, savePreviousState, requestPersistence,
   addSnapshot, listSnapshots, deleteSnapshots
 } from './storage.js';
 import { exportBackup, readBackupFile } from './backup.js';
+import * as privacy from './privacy.js';
+import { exportBoard, readTextFile, boardNameFromFile, initDrop } from './files.js';
+import * as autobackup from './autobackup.js';
 import {
   els, applyTheme, applyPrefs, onSystemThemeChange, togglePrefsPanel,
   renderBoards, renderSplit, beginRename, setPreview, setTrashCount, boardElement, getFocusedEditor,
@@ -47,8 +51,10 @@ const store = createStore({
     setSaveState('error');
     showToast('⚠️ Não foi possível salvar (armazenamento cheio ou bloqueado). Faça um backup!');
   },
-  onSaved: () => setSaveState('saved'),
-  onRemoteChange: handleRemoteChange
+  onSaved: () => { setSaveState('saved'); autobackup.notify(); },
+  onRemoteChange: handleRemoteChange,
+  serialize: privacy.serializeState,
+  serializeSync: privacy.serializeSync
 });
 
 if (source === 'legacy' || source === 'recovered') store.schedule(); // grava no IndexedDB (migração ou recuperação)
@@ -82,6 +88,79 @@ function syncEditors() {
   els.editor.value = activeTab().content;
   els.editor2.value = splitTab()?.content ?? '';
   highlighter.refresh();
+  renderLocks();
+}
+
+// ---------- Quadros com senha: tela de bloqueio em cada painel ----------
+const panes = () => [
+  { editor: els.editor, tab: activeTab() },
+  { editor: els.editor2, tab: splitTab() }
+];
+
+function buildLockScreen(tab, editor) {
+  const box = document.createElement('div');
+  box.className = 'lock-screen';
+  box.dataset.id = tab.id;
+  box.innerHTML = '<svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const h = document.createElement('h3');
+  h.textContent = 'Quadro protegido';
+  const p = document.createElement('p');
+  p.textContent = `Digite a senha para abrir “${tab.name}”.`;
+  const form = document.createElement('form');
+  form.className = 'lock-form';
+  const input = document.createElement('input');
+  input.type = 'password';
+  input.placeholder = 'Senha';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', `Senha do quadro ${tab.name}`);
+  const btn = document.createElement('button');
+  btn.type = 'submit';
+  btn.textContent = 'Abrir';
+  form.append(input, btn);
+  const err = document.createElement('p');
+  err.className = 'form-error';
+  err.setAttribute('role', 'alert');
+  err.hidden = true;
+  box.append(h, p, form, err);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!input.value) return;
+    btn.disabled = true;
+    const ok = await privacy.unlock(tab, input.value);
+    btn.disabled = false;
+    if (!ok) {
+      err.textContent = 'Senha incorreta.';
+      err.hidden = false;
+      input.select();
+      return;
+    }
+    noteActivity();
+    editor.value = tab.content;
+    renderLocks();
+    renderBoardList();
+    updateStats();
+    highlighter.refresh();
+    editor.focus();
+  });
+  return box;
+}
+
+function renderLocks() {
+  for (const { editor, tab } of panes()) {
+    const body = editor.parentElement;
+    const locked = !!tab && privacy.isLockedView(tab);
+    body.classList.toggle('is-locked', locked);
+    editor.readOnly = locked;
+    let box = body.querySelector('.lock-screen');
+    if (box && (!locked || box.dataset.id !== tab.id)) { box.remove(); box = null; }
+    if (locked && !box) body.append(buildLockScreen(tab, editor));
+  }
+}
+
+// Foca o painel principal: se estiver bloqueado, o campo da senha
+function focusMain() {
+  const input = els.editor.parentElement.querySelector('.lock-screen input');
+  (input || els.editor).focus();
 }
 
 function renderAll() {
@@ -108,7 +187,7 @@ function switchTab(id, { focusEditor = true } = {}) {
     updateCursor();
     save();
   }
-  if (focusEditor) els.editor.focus();
+  if (focusEditor) focusMain();
 }
 
 function newBoard({ name, content } = {}) {
@@ -198,6 +277,9 @@ function showBoardMenu(id, pos) {
     openBeside: () => (splitTab()?.id === id ? toggleSplit() : id === getState().activeId ? toggleSplit() : toggleSplit(id)),
     move: (dir) => moveBoard(id, index + dir),
     color: (c) => { setColor(id, c); renderBoardList(); save(); },
+    privacy: () => openPrivacy(id),
+    exportTxt: () => exportOne(id, 'txt'),
+    exportMd: () => exportOne(id, 'md'),
     remove: () => deleteBoard(id)
   });
 }
@@ -211,11 +293,12 @@ const boardHandlers = {
 };
 
 // ---------- Outra janela alterou os dados ----------
-function handleRemoteChange(remote) {
+async function handleRemoteChange(remote) {
   const merged = mergeStates(getState(), remote);
   const before = [els.editor.value, els.editor2.value];
   setState(merged);
   sanitizeSplit();
+  await reconcileKeys();
 
   const after = [activeTab().content, splitTab()?.content ?? ''];
   const changed = after[0] !== before[0] || after[1] !== before[1];
@@ -229,11 +312,23 @@ function handleRemoteChange(remote) {
     updateStats();
     showToast('Quadro atualizado a partir de outra janela.');
   }
+  renderLocks();
   find?.refresh();
   highlighter.refresh();
   // Não interrompe quem está renomeando um quadro
   if (!els.tabsBar.querySelector('input')) renderBoardList();
   else setTrashCount(trashedTabs().length);
+}
+
+// Depois de trocar os dados (outra janela, backup): alinha as chaves em memória com os quadros
+async function reconcileKeys({ all = false } = {}) {
+  for (const t of getState().tabs) {
+    const remote = t.__remote;
+    delete t.__remote;
+    if (!privacy.hasKey(t.id)) continue;
+    if (!t.locked) privacy.removeLock(t); // a senha foi removida em outra janela
+    else if (remote || all) await privacy.refreshFromCipher(t);
+  }
 }
 
 // ---------- Desfazer e versões ----------
@@ -245,7 +340,7 @@ function pushUndo(fn) {
 // Guarda o texto atual do quadro para poder voltar (Desfazer) e como versão no histórico
 function pushContentUndo(tab, reason) {
   const { id, content } = tab;
-  addSnapshot(id, content, reason);
+  if (!tab.locked) addSnapshot(id, content, reason);
   pushUndo(() => {
     const t = tabById(id);
     if (!t || t.deletedAt) return;
@@ -269,7 +364,7 @@ els.undoBtn.addEventListener('click', () => {
 // Versão automática a cada poucos minutos de edição
 const lastAuto = new Map(); // id -> { at, content }
 function maybeAutoSnapshot(tab) {
-  if (!tab || !tab.content.trim()) return;
+  if (!tab || tab.locked || !tab.content.trim()) return;
   const now = Date.now();
   const last = lastAuto.get(tab.id);
   if (!last) return lastAuto.set(tab.id, { at: now, content: tab.content });
@@ -282,6 +377,7 @@ function maybeAutoSnapshot(tab) {
 els.historyBtn.addEventListener('click', async () => {
   const tab = tabFor(getFocusedEditor());
   if (!tab) return;
+  if (tab.locked) return showToast('Quadros com senha não guardam versões anteriores.');
   const editor = editorFor(tab);
   openHistory(tab.name, await listSnapshots(tab.id), {
     onRestore: (snap) => {
@@ -301,7 +397,8 @@ els.historyBtn.addEventListener('click', async () => {
 // ---------- Editores ----------
 function onEditorInput(editor) {
   const tab = tabFor(editor);
-  if (!tab) return;
+  if (!tab || privacy.isLockedView(tab)) return;
+  noteActivity();
   tab.content = editor.value;
   touch(tab);
   setPreview(tab.id, tab.content);
@@ -437,6 +534,12 @@ function paletteCommands() {
     { label: 'Gerenciar snippets', keys: 'atalhos de texto modelos', run: () => openSnippets(save) },
     { label: 'Salvar backup no computador', keys: 'exportar', run: () => els.exportBtn.click() },
     { label: 'Carregar backup', keys: 'importar restaurar', run: () => els.importBtn.click() },
+    { label: 'Privacidade do quadro…', keys: 'senha proteger cifrar limpeza automatica expirar', run: () => openPrivacy(getState().activeId) },
+    { label: 'Bloquear quadro agora', keys: 'senha trancar', run: () => lockBoard(activeTab()) },
+    { label: 'Exportar quadro como .txt', keys: 'salvar arquivo texto', run: () => exportOne(getState().activeId, 'txt') },
+    { label: 'Exportar quadro como .md', keys: 'salvar arquivo markdown', run: () => exportOne(getState().activeId, 'md') },
+    { label: 'Importar arquivo de texto…', keys: 'abrir arquivo txt md', run: () => els.textImportInput.click() },
+    { label: 'Backup automático em pasta…', keys: 'pasta copia seguranca', run: () => els.autoBackupBtn.click() },
     { label: 'Mostrar ou ocultar a lista de quadros', hint: 'Ctrl+B', keys: 'barra lateral', run: () => els.sidebarToggleBtn.click() },
     { label: 'Abrir aparência', keys: 'tema fonte tamanho', run: () => { togglePrefsPanel(true); els.prefsBtn.focus(); } },
     ...[['auto', 'automático (segue o sistema)'], ['light', 'claro'], ['dark', 'escuro']].map(([v, n]) => ({
@@ -456,11 +559,11 @@ function paletteCommands() {
 function paletteSearch(query) {
   const q = fold(query.trim());
   const boards = visibleTabs();
-  if (!q) return boards.map((t) => ({ label: t.name, detail: previewOf(t.content) || 'Vazio', run: () => switchTab(t.id) }));
+  if (!q) return boards.map((t) => ({ label: t.name, detail: t.locked ? 'Protegido por senha' : previewOf(t.content) || 'Vazio', run: () => switchTab(t.id) }));
 
   const out = [];
   for (const t of boards) {
-    if (fold(t.name).includes(q)) out.push({ label: t.name, detail: previewOf(t.content) || 'Vazio', run: () => switchTab(t.id) });
+    if (fold(t.name).includes(q)) out.push({ label: t.name, detail: t.locked ? 'Protegido por senha' : previewOf(t.content) || 'Vazio', run: () => switchTab(t.id) });
     const folded = fold(t.content);
     let from = 0;
     for (let n = 0; n < 3 && out.length < 40; n++) {
@@ -625,9 +728,9 @@ window.addEventListener('offline', () => setOnline(false));
 setOnline(navigator.onLine);
 
 // ---------- Backup ----------
-els.exportBtn.addEventListener('click', () => {
+els.exportBtn.addEventListener('click', async () => {
   try {
-    exportBackup(getState());
+    exportBackup(await privacy.serializeState(getState()));
     showToast('Backup dos quadros salvo com sucesso!');
   } catch (_) {
     showToast('⚠️ Erro ao gerar o backup dos quadros.');
@@ -638,10 +741,12 @@ els.importBtn.addEventListener('click', () => els.fileImportInput.click());
 
 els.fileImportInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
-  if (!file) return;
-  const parsed = await readBackupFile(file);
-  els.fileImportInput.value = ''; // permite escolher o mesmo arquivo de novo
+  els.fileImportInput.value = '';
+  if (file) importBackupFile(file);
+});
 
+async function importBackupFile(file) {
+  const parsed = await readBackupFile(file);
   if (!parsed) return showToast('⚠️ O arquivo selecionado não contém um backup válido do Scriba.');
   const imported = parsed.state;
   const count = imported.tabs.filter((t) => !t.deletedAt).length;
@@ -652,13 +757,13 @@ els.fileImportInput.addEventListener('change', async (e) => {
   if (!ok) return;
 
   const current = getState();
-  await savePreviousState(current);
+  await savePreviousState(await privacy.serializeState(current));
   const now = Date.now();
   imported.tabs.forEach(touch); // o backup restaurado vence em outras janelas abertas
   // Quadros que não estão no backup viram "excluídos de vez", para sumirem também das outras janelas
   const keep = new Set(imported.tabs.map((t) => t.id));
   current.tabs.filter((t) => !keep.has(t.id) && !t.purged).forEach((t) => {
-    imported.tabs.push({ ...t, content: '', purged: true, deletedAt: t.deletedAt || now, updatedAt: now + 1 });
+    imported.tabs.push({ ...t, content: '', locked: false, cipher: null, purged: true, deletedAt: t.deletedAt || now, updatedAt: now + 1 });
   });
   imported.orderAt = now + 1;
   // Backups antigos não têm snippets: mantém os atuais. Os do backup passam a valer em todas as janelas.
@@ -668,10 +773,11 @@ els.fileImportInput.addEventListener('change', async (e) => {
   imported.prefs = { ...current.prefs, splitId: null };
   setState(imported);
   undoStack.length = 0;
+  await reconcileKeys({ all: true });
   renderAll();
   save();
   showToast('✅ Quadros restaurados com sucesso!');
-});
+}
 
 // ---------- Atalhos ----------
 document.addEventListener('keydown', (e) => {
@@ -720,6 +826,239 @@ document.addEventListener('keydown', (e) => {
     else if (e.key === '0') { e.preventDefault(); setFontSize(16); }
   }
 });
+
+
+// ---------- Exportar quadro e importar arquivos de texto ----------
+function exportOne(id, kind) {
+  const tab = tabById(id);
+  if (!tab) return;
+  if (privacy.isLockedView(tab)) return showToast('Abra o quadro com a senha antes de exportar.');
+  showToast(`Quadro salvo como ${exportBoard(tab, kind)}.`);
+}
+
+async function importTextFiles(files, { into } = {}) {
+  let made = 0;
+  for (const file of files) {
+    const r = await readTextFile(file);
+    if (r.error) { showToast(`⚠️ ${r.error}`); continue; }
+    if (into) {
+      const tab = tabFor(into);
+      if (!tab || privacy.isLockedView(tab)) continue;
+      const pos = into.selectionStart;
+      pushContentUndo(tab, 'substituir');
+      into.focus();
+      replaceRange(into, pos, into.selectionEnd, r.text);
+      showToast(`Texto de “${file.name}” inserido.`, true);
+      return;
+    }
+    if (!newBoard({ name: boardNameFromFile(file), content: r.text })) break;
+    made++;
+  }
+  if (made) showToast(made === 1 ? 'Arquivo aberto em um novo quadro.' : `${made} arquivos abertos em novos quadros.`);
+}
+
+els.textImportInput.addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  await importTextFiles(files);
+});
+
+initDrop({
+  onInsert: (editor, file) => importTextFiles([file], { into: editor }),
+  onBoards: (files) => importTextFiles(files),
+  onBackup: (file) => importBackupFile(file)
+});
+
+// ---------- Privacidade: senha, bloqueio automático e limpeza automática ----------
+const LOCK_MS = globalThis.__SCRIBA_LOCK_MS ?? 10 * 60 * 1000;
+let lastActivity = Date.now();
+function noteActivity() { lastActivity = Date.now(); }
+['keydown', 'pointerdown'].forEach((t) => document.addEventListener(t, noteActivity, true));
+
+async function lockBoard(tab, { onlyIfIdle = false } = {}) {
+  if (!tab || !tab.locked || !privacy.hasKey(tab.id)) return false;
+  const started = lastActivity;
+  await store.flush();
+  await privacy.serializeState(getState()); // deixa o texto cifrado atualizado antes de esquecer a chave
+  if (onlyIfIdle && lastActivity !== started) return false;
+  const t = tabById(tab.id);
+  if (!t) return false;
+  privacy.lockNow(t);
+  undoStack.length = 0;
+  lastAuto.delete(t.id);
+  syncEditors();
+  updateStats();
+  renderBoardList();
+  focusMain();
+  return true;
+}
+
+async function lockIdle() {
+  if (Date.now() - lastActivity < LOCK_MS) return;
+  let any = false;
+  for (const id of privacy.unlockedIds()) {
+    if (await lockBoard(tabById(id), { onlyIfIdle: true })) any = true;
+  }
+  if (any) showToast('Quadros com senha bloqueados por inatividade.');
+}
+setInterval(lockIdle, Math.min(15000, Math.max(200, LOCK_MS / 2)));
+
+const priv = {
+  dialog: document.getElementById('privacyDialog'),
+  form: document.getElementById('privForm'),
+  id: null
+};
+const pv = (id) => document.getElementById(id);
+
+function renderPrivacy() {
+  const tab = tabById(priv.id);
+  if (!tab) return;
+  pv('privBoard').textContent = `Quadro “${tab.name}”.`;
+  pv('privState').textContent = tab.locked ? 'Este quadro está protegido por senha.' : 'Este quadro não tem senha.';
+  pv('privSave').textContent = tab.locked ? 'Trocar senha' : 'Definir senha';
+  pv('privLockNow').hidden = !tab.locked;
+  pv('privRemove').hidden = !tab.locked;
+  pv('privNew').value = '';
+  pv('privConfirm').value = '';
+  pv('privError').hidden = true;
+  const left = tab.expiresAt ? tab.expiresAt - Date.now() : 0;
+  document.querySelectorAll('input[name="expiry"]').forEach((r) => { r.checked = r.value === '0' && !left; });
+  pv('privExpiryNote').textContent = left > 0
+    ? `O texto será apagado em ${left < 3600000 ? `${Math.max(1, Math.round(left / 60000))} min` : left < 86400000 * 2 ? `${Math.round(left / 3600000)} h` : `${Math.round(left / 86400000)} dias`}, sem lixeira e sem versões anteriores.`
+    : 'O texto do quadro é apagado depois desse prazo, sem lixeira e sem versões anteriores.';
+}
+
+function openPrivacy(id) {
+  const tab = tabById(id);
+  if (!tab) return;
+  if (privacy.isLockedView(tab)) return showToast('Abra o quadro com a senha primeiro.');
+  priv.id = id;
+  renderPrivacy();
+  if (!priv.dialog.open) priv.dialog.showModal();
+}
+
+function privError(msg) {
+  const e = pv('privError');
+  e.textContent = msg;
+  e.hidden = false;
+}
+
+priv.dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => priv.dialog.close()));
+priv.dialog.addEventListener('click', (e) => { if (e.target === priv.dialog) priv.dialog.close(); });
+
+priv.form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const tab = tabById(priv.id);
+  if (!tab) return;
+  const a = pv('privNew').value;
+  if (a.length < 4) return privError('Use pelo menos 4 caracteres.');
+  if (a !== pv('privConfirm').value) return privError('As senhas não são iguais.');
+  const wasLocked = tab.locked;
+  await privacy.setPassword(tab, a);
+  touch(tab);
+  if (!wasLocked) { await deleteSnapshots(tab.id); undoStack.length = 0; }
+  save();
+  renderBoardList();
+  renderPrivacy();
+  showToast(wasLocked ? 'Senha trocada.' : 'Senha definida. O texto agora fica cifrado.');
+});
+
+pv('privRemove').addEventListener('click', () => {
+  const tab = tabById(priv.id);
+  if (!tab || !privacy.hasKey(tab.id)) return;
+  privacy.removeLock(tab);
+  touch(tab);
+  save();
+  renderBoardList();
+  renderPrivacy();
+  showToast('Senha removida.');
+});
+
+pv('privLockNow').addEventListener('click', async () => {
+  const tab = tabById(priv.id);
+  priv.dialog.close();
+  await lockBoard(tab);
+});
+
+document.querySelectorAll('input[name="expiry"]').forEach((r) =>
+  r.addEventListener('change', () => {
+    if (!r.checked || !tabById(priv.id)) return;
+    const ms = Number(r.value);
+    setExpiry(priv.id, ms ? Date.now() + ms : 0);
+    save();
+    renderBoardList();
+    renderPrivacy();
+    if (ms) document.querySelector(`input[name="expiry"][value="${r.value}"]`).checked = true;
+  }));
+
+function runExpiry() {
+  const due = expiredTabs();
+  if (!due.length) return;
+  for (const tab of due) {
+    if (tab.locked) privacy.removeLock(tab);
+    tab.content = '';
+    tab.expiresAt = 0;
+    touch(tab);
+    deleteSnapshots(tab.id);
+    lastAuto.delete(tab.id);
+    showToast(`Quadro “${tab.name}” limpo automaticamente.`);
+  }
+  undoStack.length = 0;
+  syncEditors();
+  updateStats();
+  renderBoardList();
+  save();
+}
+runExpiry();
+setInterval(runExpiry, globalThis.__SCRIBA_EXPIRY_MS ?? 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runExpiry(); });
+
+// ---------- Backup automático em pasta ----------
+const ab = { dialog: document.getElementById('backupDialog') };
+const abEl = (id) => document.getElementById(id);
+
+function renderBackupState() {
+  const st = autobackup.status();
+  els.autoBackupBtn.dataset.state = st.state;
+  const when = st.lastAt ? new Date(st.lastAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+  const text = {
+    unsupported: 'Este navegador não permite escolher uma pasta para o backup automático. Use Chrome ou Edge no computador, ou o botão de backup manual.',
+    off: 'Desligado. Escolha uma pasta e o Scriba salva uma cópia dos quadros sempre que algo muda.',
+    'needs-permission': `Pasta “${st.name || 'selecionada'}”. O navegador pediu uma nova autorização para continuar gravando.`,
+    on: `Ligado: pasta “${st.name || 'selecionada'}”.${when ? ` Último backup às ${when}.` : ' Ainda sem backup nesta sessão.'}`,
+    error: `Pasta “${st.name || 'selecionada'}”. Não foi possível gravar: ${st.error}`
+  }[st.state];
+  abEl('abStatus').textContent = text;
+  abEl('abChoose').hidden = st.state === 'unsupported';
+  abEl('abChoose').textContent = st.state === 'off' ? 'Escolher pasta' : 'Trocar pasta';
+  abEl('abGrant').hidden = st.state !== 'needs-permission';
+  abEl('abNow').hidden = !['on', 'error'].includes(st.state);
+  abEl('abOff').hidden = ['off', 'unsupported'].includes(st.state);
+}
+autobackup.onChange(renderBackupState);
+await autobackup.init(() => privacy.serializeState(getState()));
+renderBackupState();
+
+els.autoBackupBtn.addEventListener('click', () => {
+  renderBackupState();
+  if (!ab.dialog.open) ab.dialog.showModal();
+});
+ab.dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => ab.dialog.close()));
+ab.dialog.addEventListener('click', (e) => { if (e.target === ab.dialog) ab.dialog.close(); });
+abEl('abChoose').addEventListener('click', async () => {
+  try {
+    await autobackup.choose();
+    await autobackup.runNow();
+    showToast('Backup automático ligado.');
+  } catch (err) {
+    if (err?.name !== 'AbortError') showToast('⚠️ Não foi possível usar essa pasta.');
+  }
+});
+abEl('abGrant').addEventListener('click', async () => { await autobackup.grant(); await autobackup.runNow(); });
+abEl('abNow').addEventListener('click', async () => {
+  showToast((await autobackup.runNow()) ? 'Backup feito na pasta.' : '⚠️ Não foi possível fazer o backup.');
+});
+abEl('abOff').addEventListener('click', () => autobackup.disable());
 
 // Expõe estatísticas de gravação para depuração e testes
 window.__scriba = { stats: () => store.stats(), flush: () => store.flush() };

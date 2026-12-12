@@ -157,6 +157,12 @@ export async function savePreviousState(state) {
   try { await idbSet(PREV_KEY, state); } catch (_) { /* melhor esforço */ }
 }
 
+// Pasta escolhida para o backup automático (o handle é guardado no IndexedDB)
+const DIR_KEY = 'backupDir';
+export const saveDirHandle = (h) => idbSet(DIR_KEY, h);
+export const loadDirHandle = async () => { try { return (await idbGet(DIR_KEY)) || null; } catch (_) { return null; } };
+export const clearDirHandle = async () => { try { await idbSet(DIR_KEY, null); } catch (_) { /* ignora */ } };
+
 // Pede ao navegador que não apague os dados do app quando faltar espaço
 export async function requestPersistence() {
   try {
@@ -168,7 +174,8 @@ export async function requestPersistence() {
 }
 
 // Salvamento com debounce + sincronização entre janelas
-export function createStore({ getState, onError, onSaved, onRemoteChange }) {
+// serialize(state) -> Promise<state> e serializeSync(state): versões do estado próprias para gravar (quadros com senha cifrados)
+export function createStore({ getState, onError, onSaved, onRemoteChange, serialize = async (s) => s, serializeSync = (s) => s }) {
   const id = Math.random().toString(36).slice(2);
   const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('scriba-sync') : null;
   let timer = null;
@@ -182,7 +189,7 @@ export function createStore({ getState, onError, onSaved, onRemoteChange }) {
     if (!pending) return;
     pending = false;
     try {
-      await writeState(getState());
+      await writeState(await serialize(getState()));
       writes++;
       failed = false;
       if (!pending) {
@@ -206,7 +213,7 @@ export function createStore({ getState, onError, onSaved, onRemoteChange }) {
   // A gravação no IndexedDB é assíncrona e pode não terminar a tempo: guarda antes uma cópia síncrona.
   function saveOnLeave() {
     if (pending) {
-      try { localStorage.setItem(UNSAVED_KEY, JSON.stringify(getState())); } catch (_) { /* ignora */ }
+      try { localStorage.setItem(UNSAVED_KEY, JSON.stringify(serializeSync(getState()))); } catch (_) { /* ignora */ }
     }
     flush();
   }

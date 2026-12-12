@@ -42,6 +42,16 @@ function normalizePrefs(raw) {
 
 const isVisible = (t) => !t.deletedAt;
 
+// Um quadro só conta como bloqueado se tiver o texto cifrado completo
+function normalizeLock(t) {
+  const c = t.cipher;
+  const ok = t.locked === true && c && typeof c === 'object' &&
+    ['salt', 'iv', 'data'].every((k) => typeof c[k] === 'string' && c[k]) && Number.isFinite(c.iter);
+  return ok
+    ? { locked: true, cipher: { v: 1, salt: c.salt, iter: c.iter, iv: c.iv, data: c.data }, content: '' }
+    : { locked: false, cipher: null };
+}
+
 // ---------- Snippets ----------
 export const cleanTrigger = (v) => fold(String(v || '')).replace(/[^a-z0-9-]/g, '').slice(0, 24);
 
@@ -73,7 +83,7 @@ function normalizeSnippets(raw) {
 }
 
 function freshTab(name, content = '') {
-  return { id: uid(), name, content, updatedAt: Date.now(), color: null, pinned: false, deletedAt: 0, purged: false };
+  return { id: uid(), name, content, updatedAt: Date.now(), color: null, pinned: false, deletedAt: 0, purged: false, locked: false, cipher: null, expiresAt: 0 };
 }
 
 // Fixados sempre vêm primeiro (ordem estável)
@@ -122,7 +132,9 @@ export function normalizeState(raw) {
       color: COLORS.includes(t.color) ? t.color : null,
       pinned: t.pinned === true,
       deletedAt: Number.isFinite(t.deletedAt) && t.deletedAt > 0 ? t.deletedAt : 0,
-      purged: t.purged === true
+      purged: t.purged === true,
+      ...normalizeLock(t),
+      expiresAt: Number.isFinite(t.expiresAt) && t.expiresAt > 0 ? t.expiresAt : 0
     });
   });
   if (tabs.length === 0) return null;
@@ -287,6 +299,15 @@ export function setPinned(id, pinned) {
   touchOrder();
 }
 
+export function setExpiry(id, expiresAt) {
+  const tab = tabById(id);
+  if (!tab) return;
+  tab.expiresAt = expiresAt > 0 ? expiresAt : 0;
+  touch(tab);
+}
+
+export const expiredTabs = (now = Date.now()) => state.tabs.filter((t) => !t.deletedAt && t.expiresAt && t.expiresAt <= now);
+
 export function setColor(id, color) {
   const tab = tabById(id);
   if (!tab) return;
@@ -299,16 +320,22 @@ export function setColor(id, color) {
 // A ordem vem do estado que reorganizou por último. Aba ativa, tema e preferências são desta janela.
 export function mergeStates(local, remote) {
   const byId = new Map();
-  for (const t of [...remote.tabs, ...local.tabs]) {
-    const cur = byId.get(t.id);
-    if (!cur || t.updatedAt >= cur.updatedAt) byId.set(t.id, t);
+  for (const [from, list] of [['remote', remote.tabs], ['local', local.tabs]]) {
+    for (const t of list) {
+      const cur = byId.get(t.id);
+      if (!cur || t.updatedAt >= cur.tab.updatedAt) byId.set(t.id, { tab: t, from });
+    }
   }
 
   const base = local.orderAt >= remote.orderAt ? local : remote;
   const other = base === local ? remote : local;
   const ids = [...base.tabs.map((t) => t.id), ...other.tabs.map((t) => t.id).filter((id) => !base.tabs.some((t) => t.id === id))];
 
-  let tabs = ids.map((id) => ({ ...byId.get(id) }));
+  // __remote: quadro com senha que chegou cifrado de outra janela (quem chamou decide se abre)
+  let tabs = ids.map((id) => {
+    const { tab, from } = byId.get(id);
+    return from === 'remote' && tab.locked ? { ...tab, __remote: true } : { ...tab };
+  });
   tabs = pruneTombstones(tabs);
   if (!tabs.some(isVisible)) tabs.push(freshTab('Quadro 1'));
   tabs = enforcePinned(tabs);

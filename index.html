@@ -73,11 +73,16 @@
 
         <div class="group" role="group" aria-label="Backup">
           <input type="file" id="fileImportInput" hidden accept=".json">
+          <input type="file" id="textImportInput" hidden multiple accept=".txt,.md,.markdown,.csv,.log,.text,text/*">
           <button id="exportBtn" class="btn icon-btn" data-tip="Salvar backup no computador" aria-label="Salvar backup no computador">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
           </button>
           <button id="importBtn" class="btn icon-btn" data-tip="Carregar backup" aria-label="Carregar backup">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></svg>
+          </button>
+          <button id="autoBackupBtn" class="btn icon-btn" data-tip="Backup automático em uma pasta" aria-label="Backup automático em uma pasta" aria-haspopup="dialog" data-state="off">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v5M9.5 12.5L12 15l2.5-2.5"/></svg>
+            <span class="state-dot" aria-hidden="true"></span>
           </button>
         </div>
 
@@ -249,6 +254,61 @@
         <button type="submit" id="snipSave" class="text-btn strong">Adicionar snippet</button>
       </div>
     </form>
+  </dialog>
+
+
+  <dialog id="privacyDialog" class="dialog" aria-labelledby="privacyTitle">
+    <header class="dlg-head">
+      <h2 id="privacyTitle">Privacidade do quadro</h2>
+      <button class="btn icon-btn" data-close aria-label="Fechar">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <p class="dlg-note" id="privBoard"></p>
+    <section class="priv-sec" aria-labelledby="privPwTitle">
+      <h3 id="privPwTitle">Senha</h3>
+      <p class="dlg-note" id="privState"></p>
+      <form id="privForm" class="priv-form" autocomplete="off">
+        <input id="privNew" type="password" placeholder="Nova senha (mínimo 4 caracteres)" aria-label="Nova senha" autocomplete="new-password">
+        <input id="privConfirm" type="password" placeholder="Repita a senha" aria-label="Repita a senha" autocomplete="new-password">
+        <p id="privError" class="form-error" role="alert" hidden></p>
+        <div class="snip-actions">
+          <button type="button" id="privLockNow" class="text-btn" hidden>Bloquear agora</button>
+          <button type="button" id="privRemove" class="text-btn danger" hidden>Remover senha</button>
+          <button type="submit" id="privSave" class="text-btn strong">Definir senha</button>
+        </div>
+      </form>
+      <p class="dlg-note">O texto é cifrado neste computador (AES-256). Se você esquecer a senha, não há como recuperar o quadro.</p>
+    </section>
+    <section class="priv-sec">
+      <fieldset class="seg-field">
+        <legend>Limpeza automática</legend>
+        <div class="seg">
+          <label><input type="radio" name="expiry" value="0"><span>Nunca</span></label>
+          <label><input type="radio" name="expiry" value="3600000"><span>1 hora</span></label>
+          <label><input type="radio" name="expiry" value="86400000"><span>24 horas</span></label>
+          <label><input type="radio" name="expiry" value="604800000"><span>7 dias</span></label>
+        </div>
+      </fieldset>
+      <p class="dlg-note" id="privExpiryNote">O texto do quadro é apagado depois desse prazo, sem lixeira e sem versões anteriores.</p>
+    </section>
+  </dialog>
+
+  <dialog id="backupDialog" class="dialog" aria-labelledby="backupTitle">
+    <header class="dlg-head">
+      <h2 id="backupTitle">Backup automático</h2>
+      <button class="btn icon-btn" data-close aria-label="Fechar">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <p class="dlg-note" id="abStatus" role="status"></p>
+    <div class="ab-actions">
+      <button id="abChoose" class="text-btn strong">Escolher pasta</button>
+      <button id="abGrant" class="text-btn strong" hidden>Liberar acesso</button>
+      <button id="abNow" class="text-btn" hidden>Fazer backup agora</button>
+      <button id="abOff" class="text-btn danger" hidden>Desativar</button>
+    </div>
+    <p class="dlg-note">O Scriba grava o arquivo “Scriba_Backup_atual.json” e um arquivo por dia (os 14 mais recentes). Quadros com senha vão cifrados.</p>
   </dialog>
 
   <!-- Toast de notificação (com botão Desfazer) -->

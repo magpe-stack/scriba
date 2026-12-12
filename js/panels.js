@@ -75,12 +75,16 @@ export function openBoardMenu({ x, y, anchor }, info, actions) {
   menu.replaceChildren(
     item('Renomear', actions.rename, { hint: 'F2' }),
     item(tab.pinned ? 'Desafixar' : 'Fixar no topo', actions.pin),
-    item('Duplicar', actions.duplicate),
+    ...(tab.locked ? [] : [item('Duplicar', actions.duplicate)]),
     item(split ? 'Fechar divisão' : 'Abrir ao lado', actions.openBeside),
     ...(index > 0 ? [item('Mover para cima', () => actions.move(-1), { hint: 'Alt+Shift+↑' })] : []),
     ...(index < count - 1 ? [item('Mover para baixo', () => actions.move(1), { hint: 'Alt+Shift+↓' })] : []),
     sep(),
     swatches,
+    sep(),
+    item('Privacidade…', actions.privacy),
+    item('Exportar como .txt', actions.exportTxt),
+    item('Exportar como .md', actions.exportMd),
     sep(),
     item('Excluir', actions.remove, { danger: true, hint: 'Del' })
   );
@@ -181,7 +185,7 @@ export function openTrash(getItems, { onRestore, onPurge, onEmpty }) {
     list.replaceChildren(...(items.length
       ? items.map((t) => listItem({
         title: t.name,
-        meta: [previewOf(t.content) || 'Vazio', `Excluído em ${fmtDate(t.deletedAt)}`],
+        meta: [t.locked ? 'Protegido por senha' : previewOf(t.content) || 'Vazio', `Excluído em ${fmtDate(t.deletedAt)}`],
         actions: [
           { label: 'Restaurar', onClick: () => { onRestore(t.id); render(); } },
           { label: 'Excluir de vez', danger: true, onClick: () => { onPurge(t.id); render(); } }
