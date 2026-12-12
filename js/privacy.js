@@ -42,7 +42,10 @@ export async function refreshFromCipher(tab) {
   const entry = keys.get(tab.id);
   const c = tab.cipher;
   if (!entry || !c || !c.data) return false;
-  if (c.salt !== entry.salt) { keys.delete(tab.id); return false; }
+  if (c.salt !== entry.salt) {
+    keys.delete(tab.id);
+    return false;
+  }
   try {
     tab.content = await decryptText(entry.key, c.iv, c.data);
     return true;
@@ -67,12 +70,14 @@ export function lockNow(tab) {
 // Cópia do estado própria para gravar: quadros com senha vão só cifrados.
 // Atualiza tab.cipher do quadro vivo, para que ele continue válido depois de bloquear.
 export async function serializeState(state) {
-  const tabs = await Promise.all(state.tabs.map(async (t) => {
-    if (!t.locked) return { ...t };
-    const entry = keys.get(t.id);
-    if (entry) await sealWith(t, entry);
-    return { ...t, content: '', cipher: t.cipher };
-  }));
+  const tabs = await Promise.all(
+    state.tabs.map(async (t) => {
+      if (!t.locked) return { ...t };
+      const entry = keys.get(t.id);
+      if (entry) await sealWith(t, entry);
+      return { ...t, content: '', cipher: t.cipher };
+    })
+  );
   return { ...state, tabs };
 }
 

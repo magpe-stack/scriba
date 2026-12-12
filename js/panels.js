@@ -1,13 +1,20 @@
+import { tr, dateLocale } from './i18n.js';
 // Menu de opções do quadro e diálogos (lixeira e versões anteriores).
 import { COLORS } from './state.js';
 import { previewOf } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
-export const COLOR_NAMES = { amber: 'Amarelo', teal: 'Verde', blue: 'Azul', rose: 'Rosa', violet: 'Violeta' };
+export const COLOR_NAMES = {
+  amber: tr('Amarelo'),
+  teal: tr('Verde'),
+  blue: tr('Azul'),
+  rose: tr('Rosa'),
+  violet: tr('Violeta')
+};
 
 const fmtDate = (ms) =>
-  new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  new Date(ms).toLocaleString(dateLocale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 // ---------- Menu de opções do quadro ----------
 const menu = $('boardMenu');
@@ -52,7 +59,7 @@ export function openBoardMenu({ x, y, anchor }, info, actions) {
   const swatches = document.createElement('div');
   swatches.className = 'menu-swatches';
   swatches.setAttribute('role', 'group');
-  swatches.setAttribute('aria-label', 'Cor do quadro');
+  swatches.setAttribute('aria-label', tr('Cor do quadro'));
   [null, ...COLORS].forEach((c) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -60,9 +67,10 @@ export function openBoardMenu({ x, y, anchor }, info, actions) {
     b.tabIndex = -1;
     b.setAttribute('role', 'menuitemradio');
     b.setAttribute('aria-checked', String(tab.color === c));
-    b.setAttribute('aria-label', c ? COLOR_NAMES[c] : 'Sem cor');
-    b.title = c ? COLOR_NAMES[c] : 'Sem cor';
-    if (c) b.dataset.color = c; else b.classList.add('none');
+    b.setAttribute('aria-label', c ? COLOR_NAMES[c] : tr('Sem cor'));
+    b.title = c ? COLOR_NAMES[c] : tr('Sem cor');
+    if (c) b.dataset.color = c;
+    else b.classList.add('none');
     b.addEventListener('click', () => {
       closeBoardMenu({ restoreFocus: false });
       actions.color(c);
@@ -73,20 +81,20 @@ export function openBoardMenu({ x, y, anchor }, info, actions) {
   const sep = () => Object.assign(document.createElement('div'), { className: 'menu-sep', role: 'separator' });
 
   menu.replaceChildren(
-    item('Renomear', actions.rename, { hint: 'F2' }),
-    item(tab.pinned ? 'Desafixar' : 'Fixar no topo', actions.pin),
-    ...(tab.locked ? [] : [item('Duplicar', actions.duplicate)]),
-    item(split ? 'Fechar divisão' : 'Abrir ao lado', actions.openBeside),
-    ...(index > 0 ? [item('Mover para cima', () => actions.move(-1), { hint: 'Alt+Shift+↑' })] : []),
-    ...(index < count - 1 ? [item('Mover para baixo', () => actions.move(1), { hint: 'Alt+Shift+↓' })] : []),
+    item(tr('Renomear'), actions.rename, { hint: 'F2' }),
+    item(tab.pinned ? tr('Desafixar') : tr('Fixar no topo'), actions.pin),
+    ...(tab.locked ? [] : [item(tr('Duplicar'), actions.duplicate)]),
+    item(split ? tr('Fechar divisão') : tr('Abrir ao lado'), actions.openBeside),
+    ...(index > 0 ? [item(tr('Mover para cima'), () => actions.move(-1), { hint: 'Alt+Shift+↑' })] : []),
+    ...(index < count - 1 ? [item(tr('Mover para baixo'), () => actions.move(1), { hint: 'Alt+Shift+↓' })] : []),
     sep(),
     swatches,
     sep(),
-    item('Privacidade…', actions.privacy),
-    item('Exportar como .txt', actions.exportTxt),
-    item('Exportar como .md', actions.exportMd),
+    item(tr('Privacidade…'), actions.privacy),
+    item(tr('Exportar como .txt'), actions.exportTxt),
+    item(tr('Exportar como .md'), actions.exportMd),
     sep(),
-    item('Excluir', actions.remove, { danger: true, hint: 'Del' })
+    item(tr('Excluir'), actions.remove, { danger: true, hint: 'Del' })
   );
   menu.hidden = false;
 
@@ -131,7 +139,9 @@ window.addEventListener('blur', () => closeBoardMenu({ restoreFocus: false }));
 function wireDialog(dialog) {
   dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dialog.close()));
   // Clicar fora (no fundo) fecha
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
 }
 
 const trashDialog = $('trashDialog');
@@ -182,36 +192,88 @@ export function openTrash(getItems, { onRestore, onPurge, onEmpty }) {
   const render = () => {
     const items = getItems();
     $('emptyTrashBtn').hidden = items.length === 0;
-    list.replaceChildren(...(items.length
-      ? items.map((t) => listItem({
-        title: t.name,
-        meta: [t.locked ? 'Protegido por senha' : previewOf(t.content) || 'Vazio', `Excluído em ${fmtDate(t.deletedAt)}`],
-        actions: [
-          { label: 'Restaurar', onClick: () => { onRestore(t.id); render(); } },
-          { label: 'Excluir de vez', danger: true, onClick: () => { onPurge(t.id); render(); } }
-        ]
-      }))
-      : [emptyItem('A lixeira está vazia.')]));
+    list.replaceChildren(
+      ...(items.length
+        ? items.map((t) =>
+            listItem({
+              title: t.name,
+              meta: [
+                t.locked ? tr('Protegido por senha') : previewOf(t.content) || tr('Vazio'),
+                tr('Excluído em {date}', { date: fmtDate(t.deletedAt) })
+              ],
+              actions: [
+                {
+                  label: tr('Restaurar'),
+                  onClick: () => {
+                    onRestore(t.id);
+                    render();
+                  }
+                },
+                {
+                  label: tr('Excluir de vez'),
+                  danger: true,
+                  onClick: () => {
+                    onPurge(t.id);
+                    render();
+                  }
+                }
+              ]
+            })
+          )
+        : [emptyItem(tr('A lixeira está vazia.'))])
+    );
   };
-  $('emptyTrashBtn').onclick = () => { if (onEmpty()) render(); };
+  $('emptyTrashBtn').onclick = () => {
+    if (onEmpty()) render();
+  };
   render();
   if (!trashDialog.open) trashDialog.showModal();
 }
 
 export function openHistory(boardName, snapshots, { onRestore }) {
   $('historyNote').textContent = snapshots.length
-    ? `Quadro “${boardName}”. O Scriba guarda versões a cada poucos minutos de edição e antes de ações como limpar.`
-    : `Quadro “${boardName}”. Ainda não há versões anteriores. Elas aparecem conforme você escreve.`;
+    ? tr('Quadro “{name}”. O Scriba guarda versões a cada poucos minutos de edição e antes de ações como limpar.', {
+        name: boardName
+      })
+    : tr('Quadro “{name}”. Ainda não há versões anteriores. Elas aparecem conforme você escreve.', { name: boardName });
 
-  const reasonLabel = { auto: 'Automática', limpar: 'Antes de limpar', formatar: 'Antes de limpar formatação', telefones: 'Antes de listar telefones', restaurar: 'Antes de restaurar', backup: 'Antes de restaurar backup', substituir: 'Antes de substituir tudo', transformar: 'Antes de transformar o texto', extrair: 'Antes de listar dados do texto' };
+  const reasonLabel = {
+    auto: tr('Automática'),
+    limpar: tr('Antes de limpar'),
+    formatar: tr('Antes de limpar formatação'),
+    telefones: tr('Antes de listar telefones'),
+    restaurar: tr('Antes de restaurar'),
+    backup: tr('Antes de restaurar backup'),
+    substituir: tr('Antes de substituir tudo'),
+    transformar: tr('Antes de transformar o texto'),
+    extrair: tr('Antes de listar dados do texto')
+  };
 
-  $('historyList').replaceChildren(...(snapshots.length
-    ? snapshots.map((s) => listItem({
-      title: fmtDate(s.at),
-      meta: [reasonLabel[s.reason] || 'Automática', `${previewOf(s.content)} (${s.content.length.toLocaleString('pt-BR')} caracteres)`],
-      actions: [{ label: 'Restaurar', onClick: () => { historyDialog.close(); onRestore(s); } }]
-    }))
-    : [emptyItem('Nada para restaurar ainda.')]));
+  $('historyList').replaceChildren(
+    ...(snapshots.length
+      ? snapshots.map((s) =>
+          listItem({
+            title: fmtDate(s.at),
+            meta: [
+              reasonLabel[s.reason] || tr('Automática'),
+              tr('{preview} ({n} caracteres)', {
+                preview: previewOf(s.content),
+                n: s.content.length.toLocaleString(dateLocale)
+              })
+            ],
+            actions: [
+              {
+                label: tr('Restaurar'),
+                onClick: () => {
+                  historyDialog.close();
+                  onRestore(s);
+                }
+              }
+            ]
+          })
+        )
+      : [emptyItem(tr('Nada para restaurar ainda.'))])
+  );
 
   if (!historyDialog.open) historyDialog.showModal();
 }

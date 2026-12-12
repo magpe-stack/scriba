@@ -1,9 +1,14 @@
+import { tr } from './i18n.js';
 // Arquivos de texto: exportar um quadro (.txt/.md), ler arquivos e arrastar e soltar.
 const MAX_BYTES = 1024 * 1024;
 
 // Só letras, números, espaço e . _ -
-export function safeName(name, fallback = 'Quadro') {
-  const clean = String(name).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
+export function safeName(name, fallback = tr('Quadro')) {
+  const clean = String(name)
+    .replace(/[^\p{L}\p{N} ._-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '');
   return (clean || fallback).slice(0, 80);
 }
 
@@ -25,17 +30,18 @@ export function exportBoard(tab, kind) {
 
 // Devolve { text } ou { error }
 export async function readTextFile(file) {
-  if (file.size > MAX_BYTES) return { error: `“${file.name}” passa de 1 MB.` };
+  if (file.size > MAX_BYTES) return { error: tr('“{name}” passa de 1 MB.', { name: file.name }) };
   try {
     const text = await file.text();
-    if (text.includes('\u0000')) return { error: `“${file.name}” não parece ser um arquivo de texto.` };
+    if (text.includes('\u0000'))
+      return { error: tr('“{name}” não parece ser um arquivo de texto.', { name: file.name }) };
     return { text: text.replace(/\r\n?/g, '\n') };
   } catch (_) {
-    return { error: `Não foi possível ler “${file.name}”.` };
+    return { error: tr('Não foi possível ler “{name}”.', { name: file.name }) };
   }
 }
 
-export const boardNameFromFile = (file) => safeName(file.name.replace(/\.[^.]+$/, ''), 'Arquivo');
+export const boardNameFromFile = (file) => safeName(file.name.replace(/\.[^.]+$/, ''), tr('Arquivo'));
 export const isBackupFile = (file) => /\.json$/i.test(file.name);
 
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -45,8 +51,18 @@ export function initDrop(handlers) {
   let depth = 0;
   const hint = (on) => document.body.classList.toggle('dropping', on);
 
-  document.addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; hint(true); } });
-  document.addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; hint(false); } });
+  document.addEventListener('dragenter', (e) => {
+    if (hasFiles(e)) {
+      depth++;
+      hint(true);
+    }
+  });
+  document.addEventListener('dragleave', (e) => {
+    if (hasFiles(e) && --depth <= 0) {
+      depth = 0;
+      hint(false);
+    }
+  });
   document.addEventListener('dragover', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault(); // sem isso o navegador abriria o arquivo

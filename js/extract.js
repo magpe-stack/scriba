@@ -1,8 +1,10 @@
+import { tr, isEnglish } from './i18n.js';
 // Extratores de dados no texto: telefones, e-mails, links, CPF/CNPJ, valores em R$ e datas.
 // Funções puras (sem DOM). Cada ocorrência: { type, start, end, value, key }.
 
 // ---------- Telefones (Brasil): exige DDD ou hífen, para não confundir com datas, CEPs e valores ----------
-const PHONE_RE = /(?<!\d)(?:(?:(?:\+|00)?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?9?\d{4}[\s.-]?\d{4}|9?\d{4}-\d{4})(?!\d)/g;
+const PHONE_RE =
+  /(?<!\d)(?:(?:(?:\+|00)?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?9?\d{4}[\s.-]?\d{4}|9?\d{4}-\d{4})(?!\d)/g;
 
 // Dígitos sem o código do país: 55 11 98765-4321 e 11987654321 são o mesmo número
 export function phoneDigits(value) {
@@ -64,7 +66,10 @@ function* scan(re, text) {
   let m;
   let n = 0;
   while ((m = re.exec(text)) !== null && n++ < MAX_PER_TYPE) {
-    if (m[0] === '') { re.lastIndex++; continue; }
+    if (m[0] === '') {
+      re.lastIndex++;
+      continue;
+    }
     yield m;
   }
 }
@@ -78,28 +83,55 @@ function trimUrl(raw) {
 
 export const EXTRACTORS = [
   {
-    id: 'url', label: 'Links', plural: 'links', singular: 'link', emoji: '🔗', block: 'LISTA DE LINKS DESTE QUADRO',
+    id: 'url',
+    label: tr('Links'),
+    plural: 'links',
+    singular: 'link',
+    emoji: '🔗',
+    block: 'LISTA DE LINKS DESTE QUADRO',
+    blockEn: 'LIST OF LINKS FROM THIS BOARD',
     find(text) {
       const out = [];
       for (const m of scan(/(?<![\p{L}\p{N}@])(?:https?:\/\/|www\.)[^\s<>"'`]+/giu, text)) {
         const value = trimUrl(m[0]);
-        if (value.length > 4) out.push({ start: m.index, end: m.index + value.length, value, key: value.toLowerCase().replace(/\/+$/, '') });
+        if (value.length > 4)
+          out.push({
+            start: m.index,
+            end: m.index + value.length,
+            value,
+            key: value.toLowerCase().replace(/\/+$/, '')
+          });
       }
       return out;
     }
   },
   {
-    id: 'email', label: 'E-mails', plural: 'e-mails', singular: 'e-mail', emoji: '✉️', block: 'LISTA DE E-MAILS DESTE QUADRO',
+    id: 'email',
+    label: tr('E-mails'),
+    plural: 'e-mails',
+    singular: 'e-mail',
+    emoji: '✉️',
+    block: 'LISTA DE E-MAILS DESTE QUADRO',
+    blockEn: 'LIST OF EMAILS FROM THIS BOARD',
     find(text) {
       const out = [];
-      for (const m of scan(/(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/giu, text)) {
+      for (const m of scan(
+        /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/giu,
+        text
+      )) {
         out.push({ start: m.index, end: m.index + m[0].length, value: m[0], key: m[0].toLowerCase() });
       }
       return out;
     }
   },
   {
-    id: 'doc', label: 'CPF e CNPJ', plural: 'documentos', singular: 'documento', emoji: '🪪', block: 'LISTA DE CPF E CNPJ DESTE QUADRO',
+    id: 'doc',
+    label: tr('CPF e CNPJ'),
+    plural: 'documentos',
+    singular: 'documento',
+    emoji: '🪪',
+    block: 'LISTA DE CPF E CNPJ DESTE QUADRO',
+    blockEn: 'LIST OF CPF AND CNPJ FROM THIS BOARD',
     find(text) {
       const out = [];
       for (const m of scan(DOC_RE, text)) {
@@ -114,7 +146,13 @@ export const EXTRACTORS = [
     }
   },
   {
-    id: 'phone', label: 'Telefones', plural: 'telefones', singular: 'telefone', emoji: '📞', block: 'LISTA DE TELEFONES DESTE QUADRO',
+    id: 'phone',
+    label: tr('Telefones'),
+    plural: 'telefones',
+    singular: 'telefone',
+    emoji: '📞',
+    block: 'LISTA DE TELEFONES DESTE QUADRO',
+    blockEn: 'LIST OF PHONE NUMBERS FROM THIS BOARD',
     find(text) {
       const out = [];
       for (const m of scan(PHONE_RE, text)) {
@@ -124,7 +162,13 @@ export const EXTRACTORS = [
     }
   },
   {
-    id: 'money', label: 'Valores em R$', plural: 'valores', singular: 'valor', emoji: '💰', block: 'LISTA DE VALORES DESTE QUADRO',
+    id: 'money',
+    label: tr('Valores em R$'),
+    plural: 'valores',
+    singular: 'valor',
+    emoji: '💰',
+    block: 'LISTA DE VALORES DESTE QUADRO',
+    blockEn: 'LIST OF AMOUNTS FROM THIS BOARD',
     find(text) {
       const out = [];
       for (const m of scan(/R\$\s*(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?(?![\d])/g, text)) {
@@ -134,14 +178,27 @@ export const EXTRACTORS = [
     }
   },
   {
-    id: 'date', label: 'Datas', plural: 'datas', singular: 'data', emoji: '📅', block: 'LISTA DE DATAS DESTE QUADRO',
+    id: 'date',
+    label: tr('Datas'),
+    plural: 'datas',
+    singular: 'data',
+    emoji: '📅',
+    block: 'LISTA DE DATAS DESTE QUADRO',
+    blockEn: 'LIST OF DATES FROM THIS BOARD',
     find(text) {
       const out = [];
       for (const m of scan(DATE_FULL_RE, text)) {
-        if (validDate(m[1], m[2], m[3])) out.push({ start: m.index, end: m.index + m[0].length, value: m[0], key: `${+m[1]}/${+m[2]}/${m[3].length === 2 ? 2000 + +m[3] : m[3]}` });
+        if (validDate(m[1], m[2], m[3]))
+          out.push({
+            start: m.index,
+            end: m.index + m[0].length,
+            value: m[0],
+            key: `${+m[1]}/${+m[2]}/${m[3].length === 2 ? 2000 + +m[3] : m[3]}`
+          });
       }
       for (const m of scan(DATE_SHORT_RE, text)) {
-        if (validDate(m[1], m[2], '2024')) out.push({ start: m.index, end: m.index + m[0].length, value: m[0], key: `${+m[1]}/${+m[2]}` });
+        if (validDate(m[1], m[2], '2024'))
+          out.push({ start: m.index, end: m.index + m[0].length, value: m[0], key: `${+m[1]}/${+m[2]}` });
       }
       return out;
     }
@@ -159,7 +216,11 @@ export function findEntities(text, ids = EXTRACTOR_IDS) {
     if (!ids.includes(ex.id)) continue;
     for (const hit of ex.find(text)) {
       let free = true;
-      for (let i = hit.start; i < hit.end; i++) if (taken[i]) { free = false; break; }
+      for (let i = hit.start; i < hit.end; i++)
+        if (taken[i]) {
+          free = false;
+          break;
+        }
       if (!free) continue;
       taken.fill(1, hit.start, hit.end);
       out.push({ type: ex.id, ...hit });
@@ -170,15 +231,21 @@ export function findEntities(text, ids = EXTRACTOR_IDS) {
 
 // ---------- Listas geradas no quadro ----------
 // O bloco é o título "--- 📞 LISTA DE ... ---" mais as linhas seguintes, até a primeira linha em branco.
-const ANY_BLOCK_RE = /^--- \S+ LISTA DE .+ DESTE QUADRO ---$/;
+const ANY_BLOCK_RE = /^--- \S+ (?:LISTA DE .+ DESTE QUADRO|LIST OF .+ FROM THIS BOARD) ---$/;
 
 export const blockMarker = (id) => {
   const ex = extractorById(id);
-  return `--- ${ex.emoji} ${ex.block} ---`;
+  return `--- ${ex.emoji} ${isEnglish ? ex.blockEn : ex.block} ---`;
 };
 
-function blockRange(lines, marker) {
-  const at = lines.findIndex((l) => l.trim() === marker);
+// O mesmo bloco em qualquer idioma (para atualizar uma lista criada com outro idioma)
+const markersOf = (id) => {
+  const ex = extractorById(id);
+  return [`--- ${ex.emoji} ${ex.block} ---`, `--- ${ex.emoji} ${ex.blockEn} ---`];
+};
+
+function blockRange(lines, markers) {
+  const at = lines.findIndex((l) => markers.includes(l.trim()));
   if (at === -1) return null;
   let end = at + 1;
   while (end < lines.length && lines[end].trim() !== '') end++;
@@ -213,7 +280,7 @@ export function upsertBlock(text, id, values) {
   const marker = blockMarker(id);
   const block = [marker, ...values];
   const lines = text.split('\n');
-  const range = blockRange(lines, marker);
+  const range = blockRange(lines, markersOf(id));
   if (range) {
     lines.splice(range.at, range.end - range.at, ...block);
     return { text: lines.join('\n'), replaced: true };

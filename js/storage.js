@@ -28,7 +28,10 @@ function openDb() {
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
-    }).catch((err) => { dbPromise = null; throw err; });
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
   }
   return dbPromise;
 }
@@ -54,10 +57,11 @@ async function idbSet(key, value) {
 }
 
 // ---------- Histórico de versões (snapshots por quadro) ----------
-const reqToPromise = (req) => new Promise((resolve, reject) => {
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
+const reqToPromise = (req) =>
+  new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
 
 // Devolve do mais novo para o mais antigo
 export async function listSnapshots(boardId) {
@@ -82,7 +86,10 @@ export async function addSnapshot(boardId, content, reason = 'auto') {
     const store = tx.objectStore(SNAPSHOTS);
     store.add({ boardId, at: Date.now(), content, reason });
     existing.slice(MAX_SNAPSHOTS - 1).forEach((old) => store.delete(old.id));
-    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error); });
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
     return true;
   } catch (_) {
     return false;
@@ -96,8 +103,13 @@ export async function deleteSnapshots(boardId) {
     const db = await openDb();
     const tx = db.transaction(SNAPSHOTS, 'readwrite');
     existing.forEach((s) => tx.objectStore(SNAPSHOTS).delete(s.id));
-    await new Promise((resolve) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = resolve; });
-  } catch (_) { /* melhor esforço */ }
+    await new Promise((resolve) => {
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = resolve;
+    });
+  } catch (_) {
+    /* melhor esforço */
+  }
 }
 
 function readLegacy() {
@@ -119,7 +131,11 @@ function readUnsaved() {
 }
 
 function clearUnsaved() {
-  try { localStorage.removeItem(UNSAVED_KEY); } catch (_) { /* ignora */ }
+  try {
+    localStorage.removeItem(UNSAVED_KEY);
+  } catch (_) {
+    /* ignora */
+  }
 }
 
 // Lê o estado salvo. Ordem: IndexedDB -> localStorage antigo (migração) -> null.
@@ -154,14 +170,30 @@ async function writeState(state) {
 
 // Cópia de segurança do estado anterior (antes de restaurar um backup)
 export async function savePreviousState(state) {
-  try { await idbSet(PREV_KEY, state); } catch (_) { /* melhor esforço */ }
+  try {
+    await idbSet(PREV_KEY, state);
+  } catch (_) {
+    /* melhor esforço */
+  }
 }
 
 // Pasta escolhida para o backup automático (o handle é guardado no IndexedDB)
 const DIR_KEY = 'backupDir';
 export const saveDirHandle = (h) => idbSet(DIR_KEY, h);
-export const loadDirHandle = async () => { try { return (await idbGet(DIR_KEY)) || null; } catch (_) { return null; } };
-export const clearDirHandle = async () => { try { await idbSet(DIR_KEY, null); } catch (_) { /* ignora */ } };
+export const loadDirHandle = async () => {
+  try {
+    return (await idbGet(DIR_KEY)) || null;
+  } catch (_) {
+    return null;
+  }
+};
+export const clearDirHandle = async () => {
+  try {
+    await idbSet(DIR_KEY, null);
+  } catch (_) {
+    /* ignora */
+  }
+};
 
 // Pede ao navegador que não apague os dados do app quando faltar espaço
 export async function requestPersistence() {
@@ -169,13 +201,22 @@ export async function requestPersistence() {
     if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
       return await navigator.storage.persist();
     }
-  } catch (_) { /* ignora */ }
+  } catch (_) {
+    /* ignora */
+  }
   return false;
 }
 
 // Salvamento com debounce + sincronização entre janelas
 // serialize(state) -> Promise<state> e serializeSync(state): versões do estado próprias para gravar (quadros com senha cifrados)
-export function createStore({ getState, onError, onSaved, onRemoteChange, serialize = async (s) => s, serializeSync = (s) => s }) {
+export function createStore({
+  getState,
+  onError,
+  onSaved,
+  onRemoteChange,
+  serialize = async (s) => s,
+  serializeSync = (s) => s
+}) {
   const id = Math.random().toString(36).slice(2);
   const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('scriba-sync') : null;
   let timer = null;
@@ -199,7 +240,10 @@ export function createStore({ getState, onError, onSaved, onRemoteChange, serial
       channel?.postMessage({ from: id });
     } catch (err) {
       pending = true;
-      if (!failed) { failed = true; onError(err); }
+      if (!failed) {
+        failed = true;
+        onError(err);
+      }
     }
   }
 
@@ -213,7 +257,11 @@ export function createStore({ getState, onError, onSaved, onRemoteChange, serial
   // A gravação no IndexedDB é assíncrona e pode não terminar a tempo: guarda antes uma cópia síncrona.
   function saveOnLeave() {
     if (pending) {
-      try { localStorage.setItem(UNSAVED_KEY, JSON.stringify(serializeSync(getState()))); } catch (_) { /* ignora */ }
+      try {
+        localStorage.setItem(UNSAVED_KEY, JSON.stringify(serializeSync(getState())));
+      } catch (_) {
+        /* ignora */
+      }
     }
     flush();
   }

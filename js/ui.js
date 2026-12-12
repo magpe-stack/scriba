@@ -1,3 +1,4 @@
+import { tr, dateLocale } from './i18n.js';
 // Interface: referências do DOM, quadros, tema, preferências, barra de status e toast.
 
 import { countTasks } from './text.js';
@@ -107,11 +108,15 @@ els.prefsPanel.addEventListener('keydown', (e) => {
 // ---------- Quadros (lista lateral) ----------
 let handlers = null;
 
-const PIN_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>';
-const MORE_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>';
+const PIN_SVG =
+  '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>';
+const MORE_SVG =
+  '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>';
 
-const LOCK_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-const CLOCK_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>';
+const LOCK_SVG =
+  '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const CLOCK_SVG =
+  '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>';
 
 export function previewOf(content) {
   const line = content.split('\n').find((l) => l.trim() !== '');
@@ -122,13 +127,14 @@ export function setPreview(id, content) {
   const el = els.tabsBar.querySelector(`.board[data-id="${CSS.escape(id)}"] .board-preview`);
   if (!el || el.dataset.locked) return;
   const text = previewOf(content);
-  el.textContent = text || 'Vazio';
+  el.textContent = text || tr('Vazio');
   el.classList.toggle('is-empty', !text);
 }
 
 function clearDropMarks() {
-  els.tabsBar.querySelectorAll('.drop-before, .drop-after, .dragging').forEach((n) =>
-    n.classList.remove('drop-before', 'drop-after', 'dragging'));
+  els.tabsBar
+    .querySelectorAll('.drop-before, .drop-after, .dragging')
+    .forEach((n) => n.classList.remove('drop-before', 'drop-after', 'dragging'));
 }
 
 export function renderBoards(tabs, activeId, secondaryId, h) {
@@ -137,115 +143,122 @@ export function renderBoards(tabs, activeId, secondaryId, h) {
   const ids = tabs.map((t) => t.id);
   let dragId = null;
 
-  els.tabsBar.replaceChildren(...tabs.map((tab, i) => {
-    const el = document.createElement('div');
-    const isActive = tab.id === activeId;
-    el.className = `board${isActive ? ' active' : ''}${tab.id === secondaryId ? ' secondary' : ''}`;
-    el.setAttribute('role', 'tab');
-    el.setAttribute('aria-selected', String(isActive));
-    el.tabIndex = isActive ? 0 : -1;
-    el.dataset.id = tab.id;
-    el.draggable = true;
-    el.title = i < 9 ? `${tab.name} (Alt+${i + 1})` : tab.name;
+  els.tabsBar.replaceChildren(
+    ...tabs.map((tab, i) => {
+      const el = document.createElement('div');
+      const isActive = tab.id === activeId;
+      el.className = `board${isActive ? ' active' : ''}${tab.id === secondaryId ? ' secondary' : ''}`;
+      el.setAttribute('role', 'tab');
+      el.setAttribute('aria-selected', String(isActive));
+      el.tabIndex = isActive ? 0 : -1;
+      el.dataset.id = tab.id;
+      el.draggable = true;
+      el.title = i < 9 ? `${tab.name} (Alt+${i + 1})` : tab.name;
 
-    const top = document.createElement('span');
-    top.className = 'board-top';
+      const top = document.createElement('span');
+      top.className = 'board-top';
 
-    if (tab.color) {
-      const dot = document.createElement('span');
-      dot.className = 'board-dot';
-      dot.dataset.color = tab.color;
-      top.append(dot);
-    }
+      if (tab.color) {
+        const dot = document.createElement('span');
+        dot.className = 'board-dot';
+        dot.dataset.color = tab.color;
+        top.append(dot);
+      }
 
-    const name = document.createElement('span');
-    name.className = 'board-name';
-    name.textContent = tab.name;
-    top.append(name);
+      const name = document.createElement('span');
+      name.className = 'board-name';
+      name.textContent = tab.name;
+      top.append(name);
 
-    if (tab.locked) {
-      const lock = document.createElement('span');
-      lock.className = 'board-flag';
-      lock.title = 'Protegido por senha';
-      lock.innerHTML = LOCK_SVG;
-      top.append(lock);
-    }
-    if (tab.expiresAt) {
-      const clock = document.createElement('span');
-      clock.className = 'board-flag';
-      clock.title = 'Será limpo automaticamente';
-      clock.innerHTML = CLOCK_SVG;
-      top.append(clock);
-    }
+      if (tab.locked) {
+        const lock = document.createElement('span');
+        lock.className = 'board-flag';
+        lock.title = tr('Protegido por senha');
+        lock.innerHTML = LOCK_SVG;
+        top.append(lock);
+      }
+      if (tab.expiresAt) {
+        const clock = document.createElement('span');
+        clock.className = 'board-flag';
+        clock.title = tr('Será limpo automaticamente');
+        clock.innerHTML = CLOCK_SVG;
+        top.append(clock);
+      }
 
-    if (tab.pinned) {
-      const pin = document.createElement('span');
-      pin.className = 'board-pin';
-      pin.title = 'Fixado';
-      pin.innerHTML = PIN_SVG;
-      top.append(pin);
-    }
+      if (tab.pinned) {
+        const pin = document.createElement('span');
+        pin.className = 'board-pin';
+        pin.title = tr('Fixado');
+        pin.innerHTML = PIN_SVG;
+        top.append(pin);
+      }
 
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'board-more';
-    more.tabIndex = -1;
-    more.setAttribute('aria-label', `Opções de ${tab.name}`);
-    more.setAttribute('aria-haspopup', 'menu');
-    more.innerHTML = MORE_SVG;
-    more.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handlers.onMenu(tab.id, { anchor: more });
-    });
-    top.append(more);
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'board-more';
+      more.tabIndex = -1;
+      more.setAttribute('aria-label', tr('Opções de {name}', { name: tab.name }));
+      more.setAttribute('aria-haspopup', 'menu');
+      more.innerHTML = MORE_SVG;
+      more.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlers.onMenu(tab.id, { anchor: more });
+      });
+      top.append(more);
 
-    const preview = document.createElement('span');
-    const text = tab.locked ? '' : previewOf(tab.content);
-    preview.className = `board-preview${text || tab.locked ? '' : ' is-empty'}`;
-    preview.textContent = tab.locked ? 'Protegido por senha' : text || 'Vazio';
-    if (tab.locked) preview.dataset.locked = '1';
+      const preview = document.createElement('span');
+      const text = tab.locked ? '' : previewOf(tab.content);
+      preview.className = `board-preview${text || tab.locked ? '' : ' is-empty'}`;
+      preview.textContent = tab.locked ? tr('Protegido por senha') : text || tr('Vazio');
+      if (tab.locked) preview.dataset.locked = '1';
 
-    el.append(top, preview);
-    el.addEventListener('click', () => handlers.onSwitch(tab.id, { focusEditor: true }));
-    el.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      handlers.onRename(tab.id);
-    });
-    el.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      handlers.onMenu(tab.id, { x: e.clientX, y: e.clientY, anchor: el });
-    });
+      el.append(top, preview);
+      el.addEventListener('click', () => handlers.onSwitch(tab.id, { focusEditor: true }));
+      el.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        handlers.onRename(tab.id);
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        handlers.onMenu(tab.id, { x: e.clientX, y: e.clientY, anchor: el });
+      });
 
-    // Arrastar para reordenar
-    el.addEventListener('dragstart', (e) => {
-      if (e.target.closest('input')) return e.preventDefault();
-      dragId = tab.id;
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', tab.id);
-      el.classList.add('dragging');
-    });
-    el.addEventListener('dragover', (e) => {
-      if (!dragId || dragId === tab.id) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const after = e.clientY > r.top + r.height / 2;
-      els.tabsBar.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
-      el.classList.add(after ? 'drop-after' : 'drop-before');
-    });
-    el.addEventListener('drop', (e) => {
-      if (!dragId || dragId === tab.id) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      let to = i + (e.clientY > r.top + r.height / 2 ? 1 : 0);
-      if (ids.indexOf(dragId) < to) to--;
-      const moving = dragId;
-      dragId = null;
-      clearDropMarks();
-      handlers.onMove(moving, to);
-    });
-    el.addEventListener('dragend', () => { dragId = null; clearDropMarks(); });
-    return el;
-  }));
+      // Arrastar para reordenar
+      el.addEventListener('dragstart', (e) => {
+        if (e.target.closest('input')) return e.preventDefault();
+        dragId = tab.id;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', tab.id);
+        el.classList.add('dragging');
+      });
+      el.addEventListener('dragover', (e) => {
+        if (!dragId || dragId === tab.id) return;
+        e.preventDefault();
+        const r = el.getBoundingClientRect();
+        const after = e.clientY > r.top + r.height / 2;
+        els.tabsBar
+          .querySelectorAll('.drop-before, .drop-after')
+          .forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+        el.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      el.addEventListener('drop', (e) => {
+        if (!dragId || dragId === tab.id) return;
+        e.preventDefault();
+        const r = el.getBoundingClientRect();
+        let to = i + (e.clientY > r.top + r.height / 2 ? 1 : 0);
+        if (ids.indexOf(dragId) < to) to--;
+        const moving = dragId;
+        dragId = null;
+        clearDropMarks();
+        handlers.onMove(moving, to);
+      });
+      el.addEventListener('dragend', () => {
+        dragId = null;
+        clearDropMarks();
+      });
+      return el;
+    })
+  );
 
   const active = tabs.find((t) => t.id === activeId);
   els.boardTitle.textContent = active ? active.name : '';
@@ -301,7 +314,7 @@ export function beginRename(id, currentName, commit) {
   input.className = 'board-rename';
   input.value = currentName;
   input.maxLength = 60;
-  input.setAttribute('aria-label', 'Nome do quadro');
+  input.setAttribute('aria-label', tr('Nome do quadro'));
   label.replaceWith(input);
   input.focus();
   input.select();
@@ -314,8 +327,14 @@ export function beginRename(id, currentName, commit) {
   };
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finish(true);
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      finish(false);
+    }
   });
   input.addEventListener('blur', () => finish(true));
   input.addEventListener('click', (e) => e.stopPropagation());
@@ -335,14 +354,16 @@ export function renderSplit(visibleTabs, activeId, split) {
   els.splitBtn.setAttribute('aria-pressed', String(on));
   els.shell.classList.toggle('split', on);
 
-  els.sideSelect.replaceChildren(...visibleTabs
-    .filter((t) => t.id !== activeId)
-    .map((t) => {
-      const o = document.createElement('option');
-      o.value = t.id;
-      o.textContent = t.name;
-      return o;
-    }));
+  els.sideSelect.replaceChildren(
+    ...visibleTabs
+      .filter((t) => t.id !== activeId)
+      .map((t) => {
+        const o = document.createElement('option');
+        o.value = t.id;
+        o.textContent = t.name;
+        return o;
+      })
+  );
   if (split) els.sideSelect.value = split.id;
   if (!on && focusedEditor === els.editor2) focusEditor(els.editor);
 }
@@ -356,8 +377,16 @@ function focusEditor(el) {
   els.paneMain.classList.toggle('focused', el === els.editor);
   els.paneSide.classList.toggle('focused', el === els.editor2);
 }
-els.editor.addEventListener('focus', () => { focusEditor(els.editor); updateStats(); updateCursor(); });
-els.editor2.addEventListener('focus', () => { focusEditor(els.editor2); updateStats(); updateCursor(); });
+els.editor.addEventListener('focus', () => {
+  focusEditor(els.editor);
+  updateStats();
+  updateCursor();
+});
+els.editor2.addEventListener('focus', () => {
+  focusEditor(els.editor2);
+  updateStats();
+  updateCursor();
+});
 
 // ---------- Barra de status e estado vazio ----------
 function statSpan(text) {
@@ -366,7 +395,7 @@ function statSpan(text) {
   return s;
 }
 
-const plural = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+const plural = (n, one, many) => `${n.toLocaleString(dateLocale)} ${tr(n === 1 ? one : many)}`;
 
 export function updateStats() {
   const text = focusedEditor.value;
@@ -378,7 +407,8 @@ export function updateStats() {
     statSpan(plural(lines, 'linha', 'linhas'))
   );
   const tasks = countTasks(text);
-  if (tasks.total) els.statStats.append(statSpan(`${tasks.done} de ${tasks.total} ${tasks.total === 1 ? 'tarefa' : 'tarefas'}`));
+  if (tasks.total)
+    els.statStats.append(statSpan(`${tasks.done} de ${tasks.total} ${tasks.total === 1 ? 'tarefa' : 'tarefas'}`));
   els.emptyHint.hidden = els.editor.value.length > 0 || els.shell.classList.contains('split');
 }
 
@@ -390,11 +420,11 @@ export function updateCursor() {
 
 export function setSaveState(kind) {
   els.statSaved.classList.toggle('is-error', kind === 'error');
-  if (kind === 'pending') els.statSaved.textContent = 'Salvando…';
-  else if (kind === 'error') els.statSaved.textContent = 'Não salvo';
+  if (kind === 'pending') els.statSaved.textContent = tr('Salvando…');
+  else if (kind === 'error') els.statSaved.textContent = tr('Não salvo');
   else {
-    const t = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    els.statSaved.textContent = `Salvo às ${t}`;
+    const t = new Date().toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' });
+    els.statSaved.textContent = tr('Salvo às {t}', { t });
   }
 }
 
@@ -425,10 +455,10 @@ export function setEditorText(text, editor = focusedEditor) {
   editor.select();
   let done = false;
   try {
-    done = text === ''
-      ? document.execCommand('delete')
-      : document.execCommand('insertText', false, text);
-  } catch (_) { /* cai no fallback */ }
+    done = text === '' ? document.execCommand('delete') : document.execCommand('insertText', false, text);
+  } catch (_) {
+    /* cai no fallback */
+  }
 
   if (!done || editor.value !== text) {
     editor.value = text;
@@ -443,7 +473,9 @@ export function replaceRange(editor, start, end, text, { select = false } = {}) 
   let done = false;
   try {
     done = text === '' ? document.execCommand('delete') : document.execCommand('insertText', false, text);
-  } catch (_) { /* cai no fallback */ }
+  } catch (_) {
+    /* cai no fallback */
+  }
 
   if (!done) {
     editor.setRangeText(text, start, end, 'end');
@@ -472,12 +504,31 @@ export function revealSelection(editor, start, end, { keepFocus = null } = {}) {
 export function caretRect(editor) {
   const cs = getComputedStyle(editor);
   const mirror = document.createElement('div');
-  ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize',
-    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth'
-  ].forEach((k) => { mirror.style[k] = cs[k]; });
+  [
+    'fontFamily',
+    'fontSize',
+    'fontWeight',
+    'lineHeight',
+    'letterSpacing',
+    'tabSize',
+    'paddingTop',
+    'paddingRight',
+    'paddingBottom',
+    'paddingLeft',
+    'borderTopWidth',
+    'borderLeftWidth'
+  ].forEach((k) => {
+    mirror.style[k] = cs[k];
+  });
   Object.assign(mirror.style, {
-    position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px',
-    width: `${editor.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', boxSizing: 'content-box'
+    position: 'absolute',
+    visibility: 'hidden',
+    top: '0',
+    left: '-9999px',
+    width: `${editor.clientWidth}px`,
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'break-word',
+    boxSizing: 'content-box'
   });
   mirror.style.width = `${editor.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)}px`;
   mirror.textContent = editor.value.slice(0, editor.selectionStart);

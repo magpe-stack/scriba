@@ -1,0 +1,21 @@
+{
+  "name": "scriba",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scriba: lousa rápida (PWA) para digitação instantânea e anotações offline.",
+  "scripts": {
+    "start": "npx --yes http-server . -p 8080 -c-1",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0",
+    "prettier": "^3.3.0",
+    "vitest": "^2.1.0"
+  }
+}

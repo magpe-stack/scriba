@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scriba-v9';
+const CACHE_NAME = 'scriba-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,8 @@ const ASSETS = [
   './js/privacy.js',
   './js/files.js',
   './js/autobackup.js',
+  './js/i18n.js',
+  './js/lang/en.js',
   './js/panels.js',
   './js/find.js',
   './js/palette.js',
@@ -28,9 +30,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
   // Não ativa sozinho: o app avisa que há versão nova e o usuário escolhe quando atualizar
 });
 
@@ -41,7 +41,8 @@ self.addEventListener('message', (event) => {
 // Remove caches de versões antigas
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys()
+    caches
+      .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );

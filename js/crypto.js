@@ -17,7 +17,9 @@ export const fromB64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0
 export const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
 
 export async function deriveKey(password, salt, iterations = ITERATIONS) {
-  const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+  const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFC')), 'PBKDF2', false, [
+    'deriveKey'
+  ]);
   return crypto.subtle.deriveKey(
     { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     base,

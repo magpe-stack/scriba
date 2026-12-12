@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 // Localizar e substituir no painel de texto em foco.
 import { findMatches, replacementFor, replaceAllIn } from './text.js';
 import { replaceRange, revealSelection } from './ui.js';
@@ -28,8 +29,12 @@ export function initFind(deps) {
     findInput.classList.toggle('invalid', !!error);
     if (error) count.textContent = error;
     else if (!findInput.value) count.textContent = '';
-    else if (!matches.length) count.textContent = 'Sem resultados';
-    else count.textContent = current >= 0 ? `${current + 1} de ${matches.length}` : `${matches.length} resultados`;
+    else if (!matches.length) count.textContent = tr('Sem resultados');
+    else
+      count.textContent =
+        current >= 0
+          ? tr('{a} de {b}', { a: current + 1, b: matches.length })
+          : tr('{n} resultados', { n: matches.length });
   }
 
   // Recalcula as ocorrências; "from" escolhe qual fica como atual (a primeira a partir dessa posição)
@@ -61,7 +66,7 @@ export function initFind(deps) {
     const m = matches[current];
     publish();
     const editor = deps.getEditor();
-    const keep = focusEditor ? null : (bar.contains(document.activeElement) ? document.activeElement : findInput);
+    const keep = focusEditor ? null : bar.contains(document.activeElement) ? document.activeElement : findInput;
     revealSelection(editor, m.start, m.end, { keepFocus: keep });
     updateCount();
   }
@@ -77,7 +82,9 @@ export function initFind(deps) {
       goTo(i === -1 ? 0 : i);
     } else {
       let i = -1;
-      matches.forEach((m, idx) => { if (m.end <= editor.selectionStart) i = idx; });
+      matches.forEach((m, idx) => {
+        if (m.end <= editor.selectionStart) i = idx;
+      });
       goTo(i === -1 ? matches.length - 1 : i);
     }
   }
@@ -94,18 +101,21 @@ export function initFind(deps) {
     const after = replaceRange(editor, m.start, m.end, text);
     recompute(after);
     if (matches.length) goTo(current);
-    else { editor.setSelectionRange(after, after); (bar.contains(document.activeElement) ? document.activeElement : replaceInput).focus(); }
+    else {
+      editor.setSelectionRange(after, after);
+      (bar.contains(document.activeElement) ? document.activeElement : replaceInput).focus();
+    }
   }
 
   function replaceAll() {
     const editor = deps.getEditor();
     if (!findInput.value) return;
     const { text, count: n } = replaceAllIn(editor.value, findInput.value, replaceInput.value, opts());
-    if (!n) return deps.notify('Nada para substituir.');
+    if (!n) return deps.notify(tr('Nada para substituir.'));
     deps.beforeBulk(editor);
     replaceRange(editor, 0, editor.value.length, text);
     recompute(0);
-    deps.notify(`${n} ${n === 1 ? 'ocorrência substituída' : 'ocorrências substituídas'}.`, true);
+    deps.notify(tr(n === 1 ? '{n} ocorrência substituída.' : '{n} ocorrências substituídas.', { n }), true);
     replaceInput.focus();
   }
 
@@ -128,10 +138,12 @@ export function initFind(deps) {
   }
 
   findInput.addEventListener('input', () => recompute(deps.getEditor().selectionStart));
-  [caseBtn, regexBtn].forEach((b) => b.addEventListener('click', () => {
-    b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-    recompute(deps.getEditor().selectionStart);
-  }));
+  [caseBtn, regexBtn].forEach((b) =>
+    b.addEventListener('click', () => {
+      b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+      recompute(deps.getEditor().selectionStart);
+    })
+  );
 
   $('findNext').addEventListener('click', () => next(1));
   $('findPrev').addEventListener('click', () => next(-1));
@@ -140,15 +152,39 @@ export function initFind(deps) {
   $('replaceAllBtn').addEventListener('click', replaceAll);
 
   bar.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-    else if (e.key === 'Enter' && e.target === findInput) { e.preventDefault(); next(e.shiftKey ? -1 : 1); }
-    else if (e.key === 'Enter' && e.target === replaceInput) { e.preventDefault(); if (e.ctrlKey || e.metaKey) replaceAll(); else replaceOne(); }
-    else if (e.altKey && e.code === 'KeyC') { e.preventDefault(); caseBtn.click(); }
-    else if (e.altKey && e.code === 'KeyR') { e.preventDefault(); regexBtn.click(); }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Enter' && e.target === findInput) {
+      e.preventDefault();
+      next(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Enter' && e.target === replaceInput) {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) replaceAll();
+      else replaceOne();
+    } else if (e.altKey && e.code === 'KeyC') {
+      e.preventDefault();
+      caseBtn.click();
+    } else if (e.altKey && e.code === 'KeyR') {
+      e.preventDefault();
+      regexBtn.click();
+    }
   });
 
   // O texto mudou enquanto a barra está aberta (digitação, desfazer, outra janela)
-  deps.editors.forEach((ed) => ed.addEventListener('input', () => { if (isOpen()) recompute(); }));
+  deps.editors.forEach((ed) =>
+    ed.addEventListener('input', () => {
+      if (isOpen()) recompute();
+    })
+  );
 
-  return { open, close, isOpen, refresh: () => { if (isOpen()) recompute(); } };
+  return {
+    open,
+    close,
+    isOpen,
+    refresh: () => {
+      if (isOpen()) recompute();
+    }
+  };
 }

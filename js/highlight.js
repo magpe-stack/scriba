@@ -5,8 +5,18 @@ import { findEntities } from './extract.js';
 const MAX_CHARS = 300000; // acima disso o destaque é desligado para não pesar
 
 const STYLE_PROPS = [
-  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize',
-  'paddingTop', 'paddingLeft', 'textIndent', 'textTransform'
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'fontStyle',
+  'lineHeight',
+  'letterSpacing',
+  'wordSpacing',
+  'tabSize',
+  'paddingTop',
+  'paddingLeft',
+  'textIndent',
+  'textTransform'
 ];
 
 // deps: { editors: [textarea], getTypes(): [ids] }
@@ -20,20 +30,27 @@ export function initHighlight(deps) {
     layer.setAttribute('aria-hidden', 'true');
     ed.parentElement.prepend(layer);
     layers.set(ed, { layer, finds: null });
-    ed.addEventListener('scroll', () => { layer.scrollTop = ed.scrollTop; layer.scrollLeft = ed.scrollLeft; });
+    ed.addEventListener('scroll', () => {
+      layer.scrollTop = ed.scrollTop;
+      layer.scrollLeft = ed.scrollLeft;
+    });
     new ResizeObserver(() => schedule()).observe(ed);
   });
 
   // Mesma tipografia, mesmos espaços e mesma largura útil do textarea (descontando a barra de rolagem)
   function syncStyle(ed, layer) {
     const cs = getComputedStyle(ed);
-    STYLE_PROPS.forEach((k) => { layer.style[k] = cs[k]; });
+    STYLE_PROPS.forEach((k) => {
+      layer.style[k] = cs[k];
+    });
     const scrollbar = ed.offsetWidth - ed.clientWidth;
     layer.style.paddingRight = `${parseFloat(cs.paddingRight) + scrollbar}px`;
     layer.style.paddingBottom = cs.paddingBottom;
   }
 
-  function entityClass(e) { return `hl-x hl-${e.type}`; }
+  function entityClass(e) {
+    return `hl-x hl-${e.type}`;
+  }
 
   function draw(ed) {
     const { layer, finds } = layers.get(ed);
@@ -51,8 +68,14 @@ export function initHighlight(deps) {
 
     // Pontos de corte de todas as faixas (entidades e resultados de busca não se sobrepõem entre si)
     const cuts = new Set([0, text.length]);
-    ents.forEach((e) => { cuts.add(e.start); cuts.add(e.end); });
-    fm.forEach((m) => { cuts.add(m.start); cuts.add(m.end); });
+    ents.forEach((e) => {
+      cuts.add(e.start);
+      cuts.add(e.end);
+    });
+    fm.forEach((m) => {
+      cuts.add(m.start);
+      cuts.add(m.end);
+    });
     const points = [...cuts].sort((a, b) => a - b);
 
     const frag = document.createDocumentFragment();
@@ -68,9 +91,17 @@ export function initHighlight(deps) {
       const hit = fm[fi] && fm[fi].start <= a ? fi : -1;
 
       const chunk = text.slice(a, b);
-      if (!ent && hit === -1) { frag.append(chunk); continue; }
+      if (!ent && hit === -1) {
+        frag.append(chunk);
+        continue;
+      }
       const mark = document.createElement('mark');
-      mark.className = [ent ? entityClass(ent) : '', hit !== -1 ? `hl-find${hit === finds.current ? ' hl-current' : ''}` : ''].join(' ').trim();
+      mark.className = [
+        ent ? entityClass(ent) : '',
+        hit !== -1 ? `hl-find${hit === finds.current ? ' hl-current' : ''}` : ''
+      ]
+        .join(' ')
+        .trim();
       mark.textContent = chunk;
       frag.append(mark);
     }

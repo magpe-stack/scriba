@@ -1,14 +1,25 @@
+import { tr } from './i18n.js';
 // Interface dos extratores: painel "Extrair e destacar" na barra e menu de ações sobre um dado (Ctrl+clique).
 import {
-  EXTRACTORS, EXTRACTOR_IDS, extractorById, findEntities, stripBlocks,
-  phoneInfo, dateIso, moneyNumber, onlyDigits, normalizeUrl
+  EXTRACTORS,
+  EXTRACTOR_IDS,
+  extractorById,
+  findEntities,
+  stripBlocks,
+  phoneInfo,
+  dateIso,
+  moneyNumber,
+  onlyDigits,
+  normalizeUrl
 } from './extract.js';
 import { caretRect } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
-const COPY_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
-const LIST_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>';
+const COPY_SVG =
+  '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+const LIST_SVG =
+  '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>';
 
 // deps: { editors, getEditor(), getTypes(), setTypes(ids), copyValues(id), listValues(id), copyText(text, label) }
 export function initExtractUI(deps) {
@@ -36,15 +47,19 @@ export function initExtractUI(deps) {
       toggle.className = 'ex-toggle';
       toggle.setAttribute('role', 'switch');
       toggle.setAttribute('aria-checked', String(active.has(ex.id)));
-      toggle.title = active.has(ex.id) ? 'Parar de destacar no texto' : 'Destacar no texto';
+      toggle.title = active.has(ex.id) ? tr('Parar de destacar no texto') : tr('Destacar no texto');
       const dot = Object.assign(document.createElement('span'), { className: 'ex-dot' });
       dot.dataset.type = ex.id;
-      const name = Object.assign(document.createElement('span'), { className: 'ex-name', textContent: ex.label });
-      const count = Object.assign(document.createElement('span'), { className: 'ex-count', textContent: String(c[ex.id]) });
+      const name = Object.assign(document.createElement('span'), { className: 'ex-name', textContent: tr(ex.label) });
+      const count = Object.assign(document.createElement('span'), {
+        className: 'ex-count',
+        textContent: String(c[ex.id])
+      });
       toggle.append(dot, name, count);
       toggle.addEventListener('click', () => {
         const next = new Set(deps.getTypes());
-        if (next.has(ex.id)) next.delete(ex.id); else next.add(ex.id);
+        if (next.has(ex.id)) next.delete(ex.id);
+        else next.add(ex.id);
         deps.setTypes(EXTRACTOR_IDS.filter((id) => next.has(id)));
         renderPanel(ex.id);
       });
@@ -57,21 +72,24 @@ export function initExtractUI(deps) {
         b.title = label;
         b.setAttribute('aria-label', label);
         b.disabled = c[ex.id] === 0;
-        b.addEventListener('click', () => { closePanel(); onClick(); });
+        b.addEventListener('click', () => {
+          closePanel();
+          onClick();
+        });
         return b;
       };
 
       row.append(
         toggle,
-        mk(COPY_SVG, `Copiar ${ex.plural}`, () => deps.copyValues(ex.id)),
-        mk(LIST_SVG, `Listar ${ex.plural} no fim do quadro`, () => deps.listValues(ex.id))
+        mk(COPY_SVG, tr('Copiar {x}', { x: tr(ex.plural) }), () => deps.copyValues(ex.id)),
+        mk(LIST_SVG, tr('Listar {x} no fim do quadro', { x: tr(ex.plural) }), () => deps.listValues(ex.id))
       );
       return row;
     });
 
     const hint = document.createElement('p');
     hint.className = 'ex-hint';
-    hint.textContent = 'Ctrl+clique em um dado destacado abre ações como ligar, WhatsApp e abrir link.';
+    hint.textContent = tr('Ctrl+clique em um dado destacado abre ações como ligar, WhatsApp e abrir link.');
     panel.replaceChildren(...rows, hint);
     if (focusId) panel.querySelector(`.ex-dot[data-type="${focusId}"]`)?.closest('button')?.focus();
   }
@@ -89,7 +107,10 @@ export function initExtractUI(deps) {
 
   btn.addEventListener('click', () => (panel.hidden ? openPanel() : closePanel()));
   panel.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closePanel(); btn.focus(); }
+    if (e.key === 'Escape') {
+      closePanel();
+      btn.focus();
+    }
   });
   document.addEventListener('pointerdown', (e) => {
     if (!panel.hidden && !e.target.closest('.extract-wrap')) closePanel();
@@ -118,7 +139,10 @@ export function initExtractUI(deps) {
     b.setAttribute('role', 'menuitem');
     b.tabIndex = -1;
     b.textContent = label;
-    b.addEventListener('click', () => { closeEntityMenu(); onClick(); });
+    b.addEventListener('click', () => {
+      closeEntityMenu();
+      onClick();
+    });
     return b;
   };
 
@@ -129,7 +153,10 @@ export function initExtractUI(deps) {
     a.tabIndex = -1;
     a.href = href;
     a.textContent = label;
-    if (external) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+    if (external) {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
     a.addEventListener('click', () => closeEntityMenu({ restoreFocus: false }));
     return a;
   };
@@ -140,21 +167,36 @@ export function initExtractUI(deps) {
       case 'phone': {
         const info = phoneInfo(e.value);
         return [
-          copy('Copiar número', e.value, 'Número copiado.'),
-          link('Ligar', `tel:${info.tel}`),
-          ...(info.whatsapp ? [link('Abrir no WhatsApp', `https://wa.me/${info.whatsapp}`, true)] : [])
+          copy(tr('Copiar número'), e.value, tr('Número copiado.')),
+          link(tr('Ligar'), `tel:${info.tel}`),
+          ...(info.whatsapp ? [link(tr('Abrir no WhatsApp'), `https://wa.me/${info.whatsapp}`, true)] : [])
         ];
       }
       case 'email':
-        return [copy('Copiar e-mail', e.value, 'E-mail copiado.'), link('Escrever e-mail', `mailto:${e.value}`)];
+        return [
+          copy(tr('Copiar e-mail'), e.value, tr('E-mail copiado.')),
+          link(tr('Escrever e-mail'), `mailto:${e.value}`)
+        ];
       case 'url':
-        return [copy('Copiar link', e.value, 'Link copiado.'), link('Abrir link', normalizeUrl(e.value), true)];
+        return [
+          copy(tr('Copiar link'), e.value, tr('Link copiado.')),
+          link(tr('Abrir link'), normalizeUrl(e.value), true)
+        ];
       case 'doc':
-        return [copy('Copiar', e.value, 'Documento copiado.'), copy('Copiar só os números', onlyDigits(e.value), 'Números copiados.')];
+        return [
+          copy(tr('Copiar'), e.value, tr('Documento copiado.')),
+          copy(tr('Copiar só os números'), onlyDigits(e.value), tr('Números copiados.'))
+        ];
       case 'money':
-        return [copy('Copiar valor', e.value, 'Valor copiado.'), copy('Copiar só o número', moneyNumber(e.value), 'Número copiado.')];
+        return [
+          copy(tr('Copiar valor'), e.value, tr('Valor copiado.')),
+          copy(tr('Copiar só o número'), moneyNumber(e.value), tr('Número copiado.'))
+        ];
       default:
-        return [copy('Copiar data', e.value, 'Data copiada.'), copy('Copiar como AAAA-MM-DD', dateIso(e.value), 'Data copiada.')];
+        return [
+          copy(tr('Copiar data'), e.value, tr('Data copiada.')),
+          copy(tr('Copiar como AAAA-MM-DD'), dateIso(e.value), tr('Data copiada.'))
+        ];
     }
   }
 
@@ -178,8 +220,11 @@ export function initExtractUI(deps) {
   menu.addEventListener('keydown', (e) => {
     const items = [...menu.querySelectorAll('.menu-item')];
     const i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closeEntityMenu(); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeEntityMenu();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
     }
@@ -198,12 +243,18 @@ export function initExtractUI(deps) {
     ed.addEventListener('click', (e) => {
       if (!(e.ctrlKey || e.metaKey) || ed.selectionStart !== ed.selectionEnd) return;
       const hit = entityAtCaret(ed);
-      if (hit) { e.preventDefault(); openEntityMenu(ed, hit); }
+      if (hit) {
+        e.preventDefault();
+        openEntityMenu(ed, hit);
+      }
     });
     ed.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const hit = entityAtCaret(ed);
-      if (hit) { e.preventDefault(); openEntityMenu(ed, hit); }
+      if (hit) {
+        e.preventDefault();
+        openEntityMenu(ed, hit);
+      }
     });
   });
 

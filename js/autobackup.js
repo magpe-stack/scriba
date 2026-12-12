@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 // Backup automático em uma pasta do computador (File System Access API, Chrome/Edge).
 // Guarda "Scriba_Backup_atual.json" e um arquivo por dia (os 14 mais recentes).
 import { saveDirHandle, loadDirHandle, clearDirHandle } from './storage.js';
@@ -15,7 +16,9 @@ let getData = null;
 let listener = () => {};
 
 export const isSupported = () => typeof globalThis.showDirectoryPicker === 'function';
-export const onChange = (fn) => { listener = fn; };
+export const onChange = (fn) => {
+  listener = fn;
+};
 
 // off | on | needs-permission | error | unsupported
 export function status() {
@@ -26,7 +29,11 @@ export function status() {
 }
 
 async function queryPermission() {
-  try { permission = (await handle.queryPermission?.({ mode: 'readwrite' })) ?? 'granted'; } catch (_) { permission = 'denied'; }
+  try {
+    permission = (await handle.queryPermission?.({ mode: 'readwrite' })) ?? 'granted';
+  } catch (_) {
+    permission = 'denied';
+  }
 }
 
 export async function init(provider) {
@@ -49,7 +56,11 @@ export async function choose() {
 // Precisa ser chamado por um clique
 export async function grant() {
   if (!handle) return;
-  try { permission = (await handle.requestPermission?.({ mode: 'readwrite' })) ?? 'granted'; } catch (_) { permission = 'denied'; }
+  try {
+    permission = (await handle.requestPermission?.({ mode: 'readwrite' })) ?? 'granted';
+  } catch (_) {
+    permission = 'denied';
+  }
   listener();
 }
 
@@ -84,7 +95,10 @@ async function prune() {
 export async function runNow() {
   if (!handle || !getData) return false;
   await queryPermission();
-  if (permission !== 'granted') { listener(); return false; }
+  if (permission !== 'granted') {
+    listener();
+    return false;
+  }
   try {
     const text = JSON.stringify(await getData(), null, 2);
     await writeFile('Scriba_Backup_atual.json', text);
@@ -95,7 +109,7 @@ export async function runNow() {
     listener();
     return true;
   } catch (err) {
-    lastError = err?.message || 'Não foi possível gravar na pasta.';
+    lastError = err?.message || tr('Não foi possível gravar na pasta.');
     listener();
     return false;
   }
@@ -105,5 +119,8 @@ export async function runNow() {
 export function notify() {
   if (!handle || timer) return;
   const wait = Math.max(0, MIN_GAP - (Date.now() - lastAt));
-  timer = setTimeout(() => { timer = null; runNow(); }, wait);
+  timer = setTimeout(() => {
+    timer = null;
+    runNow();
+  }, wait);
 }

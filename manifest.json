@@ -43,7 +43,19 @@
     }
   ],
   "screenshots": [
-    { "src": "./screenshots/desktop-claro.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Quadros, texto e dados destacados" },
-    { "src": "./screenshots/desktop-escuro.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Tema escuro com a tela dividida" }
+    {
+      "src": "./screenshots/desktop-claro.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Quadros, texto e dados destacados"
+    },
+    {
+      "src": "./screenshots/desktop-escuro.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Tema escuro com a tela dividida"
+    }
   ]
 }

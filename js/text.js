@@ -1,5 +1,7 @@
+import { tr, dateLocale } from './i18n.js';
 // Funções de texto puras (sem DOM), fáceis de testar.
 
+/* eslint-disable no-irregular-whitespace -- espaços especiais são o objetivo desta função */
 export function cleanFormatting(text) {
   return text
     .split('\n')
@@ -32,12 +34,15 @@ export function findMatches(text, query, { caseSensitive = false, regex = false 
     const re = new RegExp(regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'gu' : 'giu');
     let m;
     while ((m = re.exec(text)) !== null) {
-      if (m[0] === '') { re.lastIndex++; continue; } // ignora correspondências vazias
+      if (m[0] === '') {
+        re.lastIndex++;
+        continue;
+      } // ignora correspondências vazias
       matches.push({ start: m.index, end: m.index + m[0].length });
       if (matches.length >= 5000) break;
     }
   } catch (err) {
-    return { matches: [], error: 'Expressão regular inválida' };
+    return { matches: [], error: tr('Expressão regular inválida') };
   }
   return { matches, error: null };
 }
@@ -54,42 +59,103 @@ export function replaceAllIn(text, query, replacement, { caseSensitive = false, 
   let out = '';
   let pos = 0;
   for (const { start, end } of matches) {
-    out += text.slice(pos, start) + replacementFor(text.slice(start, end), query, replacement, { caseSensitive, regex });
+    out +=
+      text.slice(pos, start) + replacementFor(text.slice(start, end), query, replacement, { caseSensitive, regex });
     pos = end;
   }
   return { text: out + text.slice(pos), count: matches.length };
 }
 
 const mapLines = (text, fn) => fn(text.split('\n')).join('\n');
-const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+const collator = new Intl.Collator(dateLocale, { numeric: true, sensitivity: 'base' });
 
 export const TRANSFORMS = [
-  { id: 'upper', label: 'MAIÚSCULAS', fn: (t) => t.toLocaleUpperCase('pt-BR') },
-  { id: 'lower', label: 'minúsculas', fn: (t) => t.toLocaleLowerCase('pt-BR') },
+  { id: 'upper', label: tr('MAIÚSCULAS'), fn: (t) => t.toLocaleUpperCase(dateLocale) },
+  { id: 'lower', label: tr('minúsculas'), fn: (t) => t.toLocaleLowerCase(dateLocale) },
   {
-    id: 'title', label: 'Iniciais Maiúsculas',
-    fn: (t) => t.toLocaleLowerCase('pt-BR').replace(/(^|[\s(\-"“])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase('pt-BR'))
+    id: 'title',
+    label: tr('Iniciais Maiúsculas'),
+    fn: (t) =>
+      t
+        .toLocaleLowerCase(dateLocale)
+        .replace(/(^|[\s(\-"“])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase(dateLocale))
   },
-  { id: 'sort-asc', label: 'Ordenar linhas de A a Z', fn: (t) => mapLines(t, (l) => [...l].sort(collator.compare)) },
-  { id: 'sort-desc', label: 'Ordenar linhas de Z a A', fn: (t) => mapLines(t, (l) => [...l].sort((a, b) => collator.compare(b, a))) },
-  { id: 'reverse', label: 'Inverter a ordem das linhas', fn: (t) => mapLines(t, (l) => [...l].reverse()) },
   {
-    id: 'dedupe', label: 'Remover linhas repetidas',
-    fn: (t) => mapLines(t, (l) => { const seen = new Set(); return l.filter((x) => (x.trim() === '' ? true : !seen.has(x) && seen.add(x))); })
+    id: 'sort-asc',
+    label: tr('Ordenar linhas de A a Z'),
+    fn: (t) => mapLines(t, (l) => [...l].sort(collator.compare))
   },
-  { id: 'no-empty', label: 'Remover linhas vazias', fn: (t) => mapLines(t, (l) => l.filter((x) => x.trim() !== '')) },
-  { id: 'trim', label: 'Aparar espaços no início e fim das linhas', fn: (t) => mapLines(t, (l) => l.map((x) => x.trim())) },
   {
-    id: 'number', label: 'Numerar linhas',
-    fn: (t) => { let n = 0; return mapLines(t, (l) => l.map((x) => (x.trim() === '' ? x : `${++n}. ${x}`))); }
+    id: 'sort-desc',
+    label: tr('Ordenar linhas de Z a A'),
+    fn: (t) => mapLines(t, (l) => [...l].sort((a, b) => collator.compare(b, a)))
   },
-  { id: 'bullets', label: 'Transformar linhas em lista', fn: (t) => mapLines(t, (l) => l.map((x) => (x.trim() === '' ? x : `- ${x.replace(/^\s*[-*•]\s+/, '')}`))) },
-  { id: 'tasks', label: 'Transformar linhas em tarefas', fn: (t) => mapLines(t, (l) => l.map((x) => (x.trim() === '' ? x : `- [ ] ${x.replace(/^\s*(?:[-*•]\s+)?(?:\[[ xX]\]\s+)?/, '')}`))) },
-  { id: 'join', label: 'Juntar linhas em uma só', fn: (t) => t.split('\n').map((x) => x.trim()).filter(Boolean).join(' ') },
-  { id: 'no-accents', label: 'Remover acentos', fn: (t) => t.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC') },
+  { id: 'reverse', label: tr('Inverter a ordem das linhas'), fn: (t) => mapLines(t, (l) => [...l].reverse()) },
   {
-    id: 'slug', label: 'Converter em slug (minusculas-com-hifens)',
-    fn: (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    id: 'dedupe',
+    label: tr('Remover linhas repetidas'),
+    fn: (t) =>
+      mapLines(t, (l) => {
+        const seen = new Set();
+        return l.filter((x) => (x.trim() === '' ? true : !seen.has(x) && seen.add(x)));
+      })
+  },
+  {
+    id: 'no-empty',
+    label: tr('Remover linhas vazias'),
+    fn: (t) => mapLines(t, (l) => l.filter((x) => x.trim() !== ''))
+  },
+  {
+    id: 'trim',
+    label: tr('Aparar espaços no início e fim das linhas'),
+    fn: (t) => mapLines(t, (l) => l.map((x) => x.trim()))
+  },
+  {
+    id: 'number',
+    label: tr('Numerar linhas'),
+    fn: (t) => {
+      let n = 0;
+      return mapLines(t, (l) => l.map((x) => (x.trim() === '' ? x : `${++n}. ${x}`)));
+    }
+  },
+  {
+    id: 'bullets',
+    label: tr('Transformar linhas em lista'),
+    fn: (t) => mapLines(t, (l) => l.map((x) => (x.trim() === '' ? x : `- ${x.replace(/^\s*[-*•]\s+/, '')}`)))
+  },
+  {
+    id: 'tasks',
+    label: tr('Transformar linhas em tarefas'),
+    fn: (t) =>
+      mapLines(t, (l) =>
+        l.map((x) => (x.trim() === '' ? x : `- [ ] ${x.replace(/^\s*(?:[-*•]\s+)?(?:\[[ xX]\]\s+)?/, '')}`))
+      )
+  },
+  {
+    id: 'join',
+    label: tr('Juntar linhas em uma só'),
+    fn: (t) =>
+      t
+        .split('\n')
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .join(' ')
+  },
+  {
+    id: 'no-accents',
+    label: tr('Remover acentos'),
+    fn: (t) => t.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC')
+  },
+  {
+    id: 'slug',
+    label: tr('Converter em slug (minusculas-com-hifens)'),
+    fn: (t) =>
+      t
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
   }
 ];
 
@@ -118,7 +184,10 @@ export function countTasks(text) {
   let done = 0;
   for (const line of text.split('\n')) {
     const m = TASK_RE.exec(line);
-    if (m) { total++; if (m[2] !== ' ') done++; }
+    if (m) {
+      total++;
+      if (m[2] !== ' ') done++;
+    }
   }
   return { total, done };
 }
@@ -148,9 +217,9 @@ export function continueList(line) {
 // ---------- Snippets ----------
 // Variáveis: {data}, {hora} e {cursor} (onde o cursor fica depois de inserir)
 export function expandSnippet(text, now = new Date()) {
-  const date = now.toLocaleDateString('pt-BR');
-  const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const out = text.replace(/\{data\}/g, date).replace(/\{hora\}/g, time);
+  const date = now.toLocaleDateString(dateLocale);
+  const time = now.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' });
+  const out = text.replace(/\{(?:data|date)\}/g, date).replace(/\{(?:hora|time)\}/g, time);
   const i = out.indexOf('{cursor}');
   const clean = out.replace(/\{cursor\}/g, '');
   return { text: clean, caret: i === -1 ? clean.length : i };

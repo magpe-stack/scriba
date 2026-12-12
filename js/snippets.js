@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 // Snippets: menu "/" no editor e diálogo para criar, editar e excluir.
 import { fold, expandSnippet } from './text.js';
 import { visibleSnippets, addSnippet, updateSnippet, removeSnippet } from './state.js';
@@ -20,22 +21,27 @@ function closeMenu() {
 export const isSlashOpen = () => !!session;
 
 function renderMenu() {
-  menu.replaceChildren(...session.shown.map((sn, i) => {
-    const b = document.createElement('div');
-    b.className = `menu-item${i === session.index ? ' active' : ''}`;
-    b.setAttribute('role', 'option');
-    b.setAttribute('aria-selected', String(i === session.index));
-    const name = document.createElement('span');
-    name.textContent = `/${sn.trigger}`;
-    name.className = 'slash-name';
-    const preview = document.createElement('span');
-    preview.className = 'menu-hint';
-    preview.textContent = sn.text.replace(/\s+/g, ' ').slice(0, 40);
-    b.append(name, preview);
-    // pointerdown (e não click) para o editor não perder o foco antes de inserir
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); accept(i); });
-    return b;
-  }));
+  menu.replaceChildren(
+    ...session.shown.map((sn, i) => {
+      const b = document.createElement('div');
+      b.className = `menu-item${i === session.index ? ' active' : ''}`;
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', String(i === session.index));
+      const name = document.createElement('span');
+      name.textContent = `/${sn.trigger}`;
+      name.className = 'slash-name';
+      const preview = document.createElement('span');
+      preview.className = 'menu-hint';
+      preview.textContent = sn.text.replace(/\s+/g, ' ').slice(0, 40);
+      b.append(name, preview);
+      // pointerdown (e não click) para o editor não perder o foco antes de inserir
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        accept(i);
+      });
+      return b;
+    })
+  );
   menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -48,7 +54,9 @@ export function updateSlash(editor) {
   if (!m) return closeMenu();
 
   const query = fold(m[2]);
-  const shown = visibleSnippets().filter((s) => s.trigger.startsWith(query)).slice(0, 8);
+  const shown = visibleSnippets()
+    .filter((s) => s.trigger.startsWith(query))
+    .slice(0, 8);
   if (!shown.length) return closeMenu();
 
   const start = caret - m[2].length - 1; // posição da "/"
@@ -120,51 +128,60 @@ function resetForm() {
   editingId = null;
   form.reset();
   cancel.hidden = true;
-  save.textContent = 'Adicionar snippet';
+  save.textContent = tr('Adicionar snippet');
 }
 
 function renderList() {
   const list = $('snippetsList');
   const items = visibleSnippets();
-  list.replaceChildren(...(items.length ? items.map((sn) => {
-    const li = document.createElement('li');
-    li.className = 'dlg-item';
-    const box = document.createElement('div');
-    box.className = 'dlg-item-text';
-    const t = document.createElement('strong');
-    t.textContent = `/${sn.trigger}`;
-    const p = document.createElement('span');
-    p.textContent = sn.text.replace(/\s+/g, ' ') || '(vazio)';
-    box.append(t, p);
+  list.replaceChildren(
+    ...(items.length
+      ? items.map((sn) => {
+          const li = document.createElement('li');
+          li.className = 'dlg-item';
+          const box = document.createElement('div');
+          box.className = 'dlg-item-text';
+          const t = document.createElement('strong');
+          t.textContent = `/${sn.trigger}`;
+          const p = document.createElement('span');
+          p.textContent = sn.text.replace(/\s+/g, ' ') || '(vazio)';
+          box.append(t, p);
 
-    const row = document.createElement('div');
-    row.className = 'dlg-item-actions';
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'text-btn';
-    edit.textContent = 'Editar';
-    edit.addEventListener('click', () => {
-      editingId = sn.id;
-      trigger.value = sn.trigger;
-      text.value = sn.text;
-      cancel.hidden = false;
-      save.textContent = 'Salvar alterações';
-      trigger.focus();
-    });
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'text-btn danger';
-    del.textContent = 'Excluir';
-    del.addEventListener('click', () => {
-      removeSnippet(sn.id);
-      if (editingId === sn.id) resetForm();
-      onChange();
-      renderList();
-    });
-    row.append(edit, del);
-    li.append(box, row);
-    return li;
-  }) : [Object.assign(document.createElement('li'), { className: 'dlg-empty', textContent: 'Nenhum snippet ainda. Crie o primeiro abaixo.' })]));
+          const row = document.createElement('div');
+          row.className = 'dlg-item-actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'text-btn';
+          edit.textContent = tr('Editar');
+          edit.addEventListener('click', () => {
+            editingId = sn.id;
+            trigger.value = sn.trigger;
+            text.value = sn.text;
+            cancel.hidden = false;
+            save.textContent = tr('Salvar alterações');
+            trigger.focus();
+          });
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'text-btn danger';
+          del.textContent = tr('Excluir');
+          del.addEventListener('click', () => {
+            removeSnippet(sn.id);
+            if (editingId === sn.id) resetForm();
+            onChange();
+            renderList();
+          });
+          row.append(edit, del);
+          li.append(box, row);
+          return li;
+        })
+      : [
+          Object.assign(document.createElement('li'), {
+            className: 'dlg-empty',
+            textContent: tr('Nenhum snippet ainda. Crie o primeiro abaixo.')
+          })
+        ])
+  );
 }
 
 form.addEventListener('submit', (e) => {
@@ -178,7 +195,9 @@ form.addEventListener('submit', (e) => {
 });
 cancel.addEventListener('click', resetForm);
 dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dialog.close()));
-dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+dialog.addEventListener('click', (e) => {
+  if (e.target === dialog) dialog.close();
+});
 
 export function openSnippets(changed) {
   onChange = changed;

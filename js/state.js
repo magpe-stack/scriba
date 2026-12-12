@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 // Estado da aplicação: forma dos dados, operações sobre quadros e mesclagem entre janelas.
 //
 import { fold } from './text.js';
@@ -45,15 +46,22 @@ const isVisible = (t) => !t.deletedAt;
 // Um quadro só conta como bloqueado se tiver o texto cifrado completo
 function normalizeLock(t) {
   const c = t.cipher;
-  const ok = t.locked === true && c && typeof c === 'object' &&
-    ['salt', 'iv', 'data'].every((k) => typeof c[k] === 'string' && c[k]) && Number.isFinite(c.iter);
+  const ok =
+    t.locked === true &&
+    c &&
+    typeof c === 'object' &&
+    ['salt', 'iv', 'data'].every((k) => typeof c[k] === 'string' && c[k]) &&
+    Number.isFinite(c.iter);
   return ok
     ? { locked: true, cipher: { v: 1, salt: c.salt, iter: c.iter, iv: c.iv, data: c.data }, content: '' }
     : { locked: false, cipher: null };
 }
 
 // ---------- Snippets ----------
-export const cleanTrigger = (v) => fold(String(v || '')).replace(/[^a-z0-9-]/g, '').slice(0, 24);
+export const cleanTrigger = (v) =>
+  fold(String(v || ''))
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 24);
 
 function defaultSnippets() {
   return [
@@ -61,7 +69,13 @@ function defaultSnippets() {
     ['hora', '{hora}'],
     ['tarefa', '- [ ] '],
     ['retorno', 'Retornar a ligação para {cursor} em {data} às {hora}.']
-  ].map(([trigger, text]) => ({ id: `snip-${trigger}`, trigger, text, updatedAt: 0, deletedAt: 0 }));
+  ].map(([id, text]) => ({
+    id: `snip-${id}`,
+    trigger: cleanTrigger(tr(id)) || id,
+    text: tr(text),
+    updatedAt: 0,
+    deletedAt: 0
+  }));
 }
 
 function normalizeSnippets(raw) {
@@ -83,7 +97,19 @@ function normalizeSnippets(raw) {
 }
 
 function freshTab(name, content = '') {
-  return { id: uid(), name, content, updatedAt: Date.now(), color: null, pinned: false, deletedAt: 0, purged: false, locked: false, cipher: null, expiresAt: 0 };
+  return {
+    id: uid(),
+    name,
+    content,
+    updatedAt: Date.now(),
+    color: null,
+    pinned: false,
+    deletedAt: 0,
+    purged: false,
+    locked: false,
+    cipher: null,
+    expiresAt: 0
+  };
 }
 
 // Fixados sempre vêm primeiro (ordem estável)
@@ -106,8 +132,14 @@ export function createDefaultState() {
     orderAt: 0,
     snippets: defaultSnippets(),
     tabs: [1, 2, 3, 4, 5].map((n, i) => ({
-      id: `legacy-${i}`, name: `Quadro ${n}`, content: '', updatedAt: 0,
-      color: null, pinned: false, deletedAt: 0, purged: false
+      id: `legacy-${i}`,
+      name: tr('Quadro {n}', { n }),
+      content: '',
+      updatedAt: 0,
+      color: null,
+      pinned: false,
+      deletedAt: 0,
+      purged: false
     }))
   };
 }
@@ -126,7 +158,10 @@ export function normalizeState(raw) {
     seen.add(id);
     tabs.push({
       id,
-      name: (typeof t.name === 'string' && t.name.trim() ? t.name.trim() : `Quadro ${i + 1}`).slice(0, MAX_TAB_NAME),
+      name: (typeof t.name === 'string' && t.name.trim() ? t.name.trim() : tr('Quadro {n}', { n: i + 1 })).slice(
+        0,
+        MAX_TAB_NAME
+      ),
       content: typeof t.content === 'string' ? t.content : '',
       updatedAt: Number.isFinite(t.updatedAt) ? t.updatedAt : 0,
       color: COLORS.includes(t.color) ? t.color : null,
@@ -140,7 +175,7 @@ export function normalizeState(raw) {
   if (tabs.length === 0) return null;
 
   tabs = pruneTombstones(tabs);
-  if (!tabs.some(isVisible)) tabs.push(freshTab('Quadro 1'));
+  if (!tabs.some(isVisible)) tabs.push(freshTab(tr('Quadro {n}', { n: 1 })));
   tabs = enforcePinned(tabs);
 
   const visible = tabs.filter(isVisible);
@@ -164,7 +199,9 @@ export function normalizeState(raw) {
 let state = createDefaultState();
 
 export const getState = () => state;
-export const setState = (next) => { state = next; };
+export const setState = (next) => {
+  state = next;
+};
 
 export const visibleTabs = () => state.tabs.filter(isVisible);
 export const trashedTabs = () =>
@@ -181,14 +218,22 @@ export function touch(tab) {
   tab.updatedAt = Math.max(Date.now(), (tab.updatedAt || 0) + 1);
 }
 
-const touchOrder = () => { state.orderAt = Math.max(Date.now(), state.orderAt + 1); };
+const touchOrder = () => {
+  state.orderAt = Math.max(Date.now(), state.orderAt + 1);
+};
 
 // ---------- Snippets: consulta e operações ----------
 export const visibleSnippets = () =>
   (state.snippets || []).filter((x) => !x.deletedAt).sort((a, b) => a.trigger.localeCompare(b.trigger));
 
 export function addSnippet({ trigger, text }) {
-  const sn = { id: uid(), trigger: cleanTrigger(trigger) || 'snippet', text: String(text || '').slice(0, MAX_SNIPPET_TEXT), updatedAt: Date.now(), deletedAt: 0 };
+  const sn = {
+    id: uid(),
+    trigger: cleanTrigger(trigger) || 'snippet',
+    text: String(text || '').slice(0, MAX_SNIPPET_TEXT),
+    updatedAt: Date.now(),
+    deletedAt: 0
+  };
   state.snippets = [...(state.snippets || []), sn];
   return sn;
 }
@@ -213,8 +258,8 @@ export function removeSnippet(id) {
 export function nextBoardName() {
   const names = new Set(visibleTabs().map((t) => t.name));
   let n = 1;
-  while (names.has(`Quadro ${n}`)) n++;
-  return `Quadro ${n}`;
+  while (names.has(tr('Quadro {n}', { n }))) n++;
+  return tr('Quadro {n}', { n });
 }
 
 export function addTab({ name, content = '', afterId } = {}) {
@@ -229,7 +274,7 @@ export function addTab({ name, content = '', afterId } = {}) {
 
 export function duplicateTab(id) {
   const src = tabById(id);
-  return src ? addTab({ name: `${src.name} (cópia)`, content: src.content, afterId: id }) : null;
+  return src ? addTab({ name: tr('{name} (cópia)', { name: src.name }), content: src.content, afterId: id }) : null;
 }
 
 export function removeTab(id) {
@@ -242,7 +287,7 @@ export function removeTab(id) {
   touch(tab);
   touchOrder();
 
-  if (visibleTabs().length === 0) addTab({ name: 'Quadro 1' });
+  if (visibleTabs().length === 0) addTab({ name: tr('Quadro {n}', { n: 1 }) });
   if (state.activeId === id) {
     const after = visibleTabs();
     state.activeId = (after[Math.min(idx, after.length - 1)] || after[0]).id;
@@ -306,7 +351,8 @@ export function setExpiry(id, expiresAt) {
   touch(tab);
 }
 
-export const expiredTabs = (now = Date.now()) => state.tabs.filter((t) => !t.deletedAt && t.expiresAt && t.expiresAt <= now);
+export const expiredTabs = (now = Date.now()) =>
+  state.tabs.filter((t) => !t.deletedAt && t.expiresAt && t.expiresAt <= now);
 
 export function setColor(id, color) {
   const tab = tabById(id);
@@ -320,7 +366,10 @@ export function setColor(id, color) {
 // A ordem vem do estado que reorganizou por último. Aba ativa, tema e preferências são desta janela.
 export function mergeStates(local, remote) {
   const byId = new Map();
-  for (const [from, list] of [['remote', remote.tabs], ['local', local.tabs]]) {
+  for (const [from, list] of [
+    ['remote', remote.tabs],
+    ['local', local.tabs]
+  ]) {
     for (const t of list) {
       const cur = byId.get(t.id);
       if (!cur || t.updatedAt >= cur.tab.updatedAt) byId.set(t.id, { tab: t, from });
@@ -329,7 +378,10 @@ export function mergeStates(local, remote) {
 
   const base = local.orderAt >= remote.orderAt ? local : remote;
   const other = base === local ? remote : local;
-  const ids = [...base.tabs.map((t) => t.id), ...other.tabs.map((t) => t.id).filter((id) => !base.tabs.some((t) => t.id === id))];
+  const ids = [
+    ...base.tabs.map((t) => t.id),
+    ...other.tabs.map((t) => t.id).filter((id) => !base.tabs.some((t) => t.id === id))
+  ];
 
   // __remote: quadro com senha que chegou cifrado de outra janela (quem chamou decide se abre)
   let tabs = ids.map((id) => {
@@ -337,7 +389,7 @@ export function mergeStates(local, remote) {
     return from === 'remote' && tab.locked ? { ...tab, __remote: true } : { ...tab };
   });
   tabs = pruneTombstones(tabs);
-  if (!tabs.some(isVisible)) tabs.push(freshTab('Quadro 1'));
+  if (!tabs.some(isVisible)) tabs.push(freshTab(tr('Quadro {n}', { n: 1 })));
   tabs = enforcePinned(tabs);
 
   const visible = tabs.filter(isVisible);

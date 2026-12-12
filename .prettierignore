@@ -1,0 +1,11 @@
+node_modules
+coverage
+package-lock.json
+screenshots
+*.png
+*.svg
+style.css
+index.html
+README.md
+CHANGELOG.md
+PRIVACY.md

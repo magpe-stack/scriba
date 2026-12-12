@@ -222,7 +222,7 @@ body {
   text-overflow: ellipsis;
 }
 
-.board-preview.is-empty { font-style: italic; opacity: 0.8; }
+.board-preview.is-empty { font-style: italic; }
 
 .board-rename {
   font: inherit;
