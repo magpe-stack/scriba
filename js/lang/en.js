@@ -2,7 +2,8 @@
 export const en = {
   // ---- HTML (static) ----
   'Scriba - Lousa Rápida': 'Scriba - Quick Scratchpad',
-  'Lousa rápida para digitação instantânea, rascunhos e anotações que funcionam sem internet.': 'A quick scratchpad for instant typing, drafts and notes that work offline.',
+  'Lousa rápida para digitação instantânea, rascunhos e anotações que funcionam sem internet.':
+    'A quick scratchpad for instant typing, drafts and notes that work offline.',
   'Novo quadro': 'New board',
   Lixeira: 'Trash',
   Quadros: 'Boards',
