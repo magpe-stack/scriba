@@ -33,8 +33,25 @@ import { updateSlash, handleSlashKey, closeSlash, insertSnippet, openSnippets } 
 
 // ---------- Service Worker (PWA) ----------
 // Registrado antes de qualquer await: o evento "load" pode passar enquanto o estado carrega.
+let swRegistration = null;
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch((err) => console.log('Falha ao registrar ServiceWorker:', err));
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // Só recarrega quando o usuário pediu a atualização (a primeira instalação também troca o controlador)
+    if (!globalThis.__scribaUpdating) return;
+    globalThis.__scribaUpdating = false;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    swRegistration = reg;
+    const announce = () => { if (reg.waiting && navigator.serviceWorker.controller) globalThis.__scribaUpdateReady?.(); };
+    announce();
+    reg.addEventListener('updatefound', () => {
+      reg.installing?.addEventListener('statechange', () => { if (reg.installing?.state === 'installed' || reg.waiting) announce(); });
+    });
+    navigator.serviceWorker.ready.then(() => globalThis.__scribaOfflineReady?.());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    setInterval(() => reg.update().catch(() => {}), globalThis.__SCRIBA_SW_CHECK_MS ?? 60 * 60 * 1000);
+  }).catch((err) => console.log('Falha ao registrar ServiceWorker:', err));
 }
 
 const MAX_UNDO = 50;
@@ -539,6 +556,7 @@ function paletteCommands() {
     { label: 'Exportar quadro como .txt', keys: 'salvar arquivo texto', run: () => exportOne(getState().activeId, 'txt') },
     { label: 'Exportar quadro como .md', keys: 'salvar arquivo markdown', run: () => exportOne(getState().activeId, 'md') },
     { label: 'Importar arquivo de texto…', keys: 'abrir arquivo txt md', run: () => els.textImportInput.click() },
+    { label: 'Instalar o Scriba como aplicativo', keys: 'pwa desktop atalho', run: installApp },
     { label: 'Backup automático em pasta…', keys: 'pasta copia seguranca', run: () => els.autoBackupBtn.click() },
     { label: 'Mostrar ou ocultar a lista de quadros', hint: 'Ctrl+B', keys: 'barra lateral', run: () => els.sidebarToggleBtn.click() },
     { label: 'Abrir aparência', keys: 'tema fonte tamanho', run: () => { togglePrefsPanel(true); els.prefsBtn.focus(); } },
@@ -1059,6 +1077,48 @@ abEl('abNow').addEventListener('click', async () => {
   showToast((await autobackup.runNow()) ? 'Backup feito na pasta.' : '⚠️ Não foi possível fazer o backup.');
 });
 abEl('abOff').addEventListener('click', () => autobackup.disable());
+
+// ---------- PWA: nova versão, selo offline, instalação, atalhos e arquivos abertos pelo sistema ----------
+globalThis.__scribaUpdateReady = () => { els.updateBar.hidden = false; };
+globalThis.__scribaOfflineReady = () => { els.statReady.hidden = false; };
+els.updateBtn.addEventListener('click', async () => {
+  await store.flush();
+  globalThis.__scribaUpdating = true;
+  els.updateBar.hidden = true;
+  (swRegistration?.waiting || (await navigator.serviceWorker.getRegistration())?.waiting)?.postMessage('SKIP_WAITING');
+});
+els.updateLater.addEventListener('click', () => { els.updateBar.hidden = true; });
+// o registro pode ter terminado antes de este trecho rodar
+if (swRegistration?.waiting && navigator.serviceWorker.controller) els.updateBar.hidden = false;
+navigator.serviceWorker?.ready.then(() => { els.statReady.hidden = false; });
+
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+window.addEventListener('appinstalled', () => { installEvent = null; showToast('Scriba instalado.'); });
+function installApp() {
+  if (!installEvent) return showToast('A instalação não está disponível agora. Use o menu do navegador, se ele oferecer.');
+  installEvent.prompt();
+  installEvent = null;
+}
+
+// Arquivos de texto abertos com o Scriba pelo sistema operacional
+if ('launchQueue' in globalThis) {
+  launchQueue.setConsumer(async (params) => {
+    const files = (await Promise.all((params.files || []).map((h) => h.getFile().catch(() => null)))).filter(Boolean);
+    if (files.length) importTextFiles(files.slice(0, 10));
+  });
+}
+
+// Atalhos do ícone do app (?action=new / ?action=search)
+{
+  const url = new URL(location.href);
+  const action = url.searchParams.get('action');
+  if (action) {
+    history.replaceState(null, '', url.pathname);
+    if (action === 'new') newBoard();
+    else if (action === 'search') setTimeout(openPaletteNow, 0);
+  }
+}
 
 // Expõe estatísticas de gravação para depuração e testes
 window.__scriba = { stats: () => store.stats(), flush: () => store.flush() };

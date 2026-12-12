@@ -1,24 +1,49 @@
 {
+  "id": "./",
   "name": "Scriba - Lousa Rápida",
   "short_name": "Scriba",
-  "description": "Lousa rápida para digitação instantânea e rascunhos temporários.",
-  "start_url": "./index.html",
+  "description": "Lousa rápida para digitação instantânea, rascunhos e anotações que funcionam sem internet.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#0f1613",
   "theme_color": "#131c18",
   "orientation": "any",
+  "categories": ["productivity", "utilities"],
   "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
     {
-      "src": "./icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "name": "Novo quadro",
+      "short_name": "Novo",
+      "description": "Abre o Scriba em um quadro novo",
+      "url": "./?action=new",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "src": "./icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "name": "Buscar e comandos",
+      "short_name": "Buscar",
+      "description": "Abre a paleta de comandos",
+      "url": "./?action=search",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" },
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": { "text/plain": [".txt", ".log"], "text/markdown": [".md", ".markdown"], "text/csv": [".csv"] }
+    }
+  ],
+  "screenshots": [
+    { "src": "./screenshots/desktop-claro.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Quadros, texto e dados destacados" },
+    { "src": "./screenshots/desktop-escuro.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Tema escuro com a tela dividida" }
   ]
 }

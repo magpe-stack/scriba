@@ -8,6 +8,7 @@
   <title>Scriba - Lousa Rápida</title>
 
   <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
 
@@ -194,6 +195,7 @@
         <span id="statStats">0 caracteres · 0 palavras · 0 linhas</span>
         <span class="status-end">
           <span id="statNet" class="net" hidden>Offline</span>
+          <span id="statReady" class="ready" hidden title="Todos os arquivos do app estão guardados neste computador">Pronto para usar offline</span>
           <span id="statCursor">Ln 1, Col 1</span>
           <span id="statSaved" role="status">Salvo</span>
         </span>
@@ -310,6 +312,12 @@
     </div>
     <p class="dlg-note">O Scriba grava o arquivo “Scriba_Backup_atual.json” e um arquivo por dia (os 14 mais recentes). Quadros com senha vão cifrados.</p>
   </dialog>
+
+  <div id="updateBar" class="update-bar" role="status" hidden>
+    <span>Há uma nova versão do Scriba.</span>
+    <button id="updateBtn" class="text-btn strong">Atualizar agora</button>
+    <button id="updateLater" class="text-btn">Depois</button>
+  </div>
 
   <!-- Toast de notificação (com botão Desfazer) -->
   <div id="toast" class="toast hidden">

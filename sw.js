@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scriba-v8';
+const CACHE_NAME = 'scriba-v9';
 const ASSETS = [
   './',
   './index.html',
@@ -22,14 +22,20 @@ const ASSETS = [
   './js/highlight.js',
   './manifest.json',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './icon-maskable-512.png',
+  './icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
   );
-  self.skipWaiting();
+  // Não ativa sozinho: o app avisa que há versão nova e o usuário escolhe quando atualizar
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
 // Remove caches de versões antigas
