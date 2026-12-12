@@ -1,5 +1,7 @@
 // Interface: referências do DOM, quadros, tema, preferências, barra de status e toast.
 
+import { countTasks } from './text.js';
+
 const $ = (id) => document.getElementById(id);
 
 export const els = {
@@ -16,6 +18,8 @@ export const els = {
   splitBtn: $('splitBtn'),
   historyBtn: $('historyBtn'),
   newBoardBtn: $('newBoardBtn'),
+  paletteBtn: $('paletteBtn'),
+  pasteClean: $('pasteClean'),
   trashBtn: $('trashBtn'),
   trashCount: $('trashCount'),
   boardTitle: $('boardTitle'),
@@ -72,6 +76,7 @@ export function applyPrefs(prefs) {
   els.sidebarToggleBtn.setAttribute('aria-expanded', String(prefs.sidebar));
   els.fontSizeOut.textContent = prefs.fontSize;
   els.readingWidth.checked = prefs.narrow;
+  els.pasteClean.checked = prefs.pasteClean;
   const radio = document.querySelector(`input[name="font"][value="${prefs.font}"]`);
   if (radio) radio.checked = true;
 }
@@ -347,6 +352,8 @@ export function updateStats() {
     statSpan(plural(words, 'palavra', 'palavras')),
     statSpan(plural(lines, 'linha', 'linhas'))
   );
+  const tasks = countTasks(text);
+  if (tasks.total) els.statStats.append(statSpan(`${tasks.done} de ${tasks.total} ${tasks.total === 1 ? 'tarefa' : 'tarefas'}`));
   els.emptyHint.hidden = els.editor.value.length > 0 || els.shell.classList.contains('split');
 }
 
@@ -402,4 +409,64 @@ export function setEditorText(text, editor = focusedEditor) {
     editor.value = text;
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   }
+}
+
+// Troca o trecho [start, end) por text mantendo o desfazer nativo. Devolve a posição logo após o texto.
+export function replaceRange(editor, start, end, text, { select = false } = {}) {
+  editor.focus();
+  editor.setSelectionRange(start, end);
+  let done = false;
+  try {
+    done = text === '' ? document.execCommand('delete') : document.execCommand('insertText', false, text);
+  } catch (_) { /* cai no fallback */ }
+
+  if (!done) {
+    editor.setRangeText(text, start, end, 'end');
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  const after = start + text.length;
+  if (select) editor.setSelectionRange(start, after);
+  return after;
+}
+
+// Rola o textarea até o trecho selecionado e devolve o foco a quem estava com ele
+export function revealSelection(editor, start, end, { keepFocus = null } = {}) {
+  editor.focus();
+  editor.setSelectionRange(start, end);
+  // Rolagem: leva a linha para a parte de cima do painel quando estiver fora da vista
+  const line = editor.value.slice(0, start).split('\n').length - 1;
+  const lh = parseFloat(getComputedStyle(editor).lineHeight) || 24;
+  const y = line * lh;
+  if (y < editor.scrollTop || y > editor.scrollTop + editor.clientHeight - lh * 3) {
+    editor.scrollTop = Math.max(0, y - editor.clientHeight / 3);
+  }
+  if (keepFocus) keepFocus.focus();
+}
+
+// Posição do cursor na tela (para posicionar o menu de snippets), usando uma cópia espelhada do textarea
+export function caretRect(editor) {
+  const cs = getComputedStyle(editor);
+  const mirror = document.createElement('div');
+  ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth'
+  ].forEach((k) => { mirror.style[k] = cs[k]; });
+  Object.assign(mirror.style, {
+    position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px',
+    width: `${editor.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', boxSizing: 'content-box'
+  });
+  mirror.style.width = `${editor.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)}px`;
+  mirror.textContent = editor.value.slice(0, editor.selectionStart);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.append(marker);
+  document.body.append(mirror);
+  const lineH = parseFloat(cs.lineHeight) || 24;
+  const box = editor.getBoundingClientRect();
+  const rect = {
+    left: box.left + marker.offsetLeft + parseFloat(cs.paddingLeft) - editor.scrollLeft,
+    top: box.top + marker.offsetTop + parseFloat(cs.paddingTop) - editor.scrollTop,
+    height: lineH
+  };
+  mirror.remove();
+  return rect;
 }

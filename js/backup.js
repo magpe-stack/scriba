@@ -13,10 +13,12 @@ export function exportBackup(state) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Lê e valida um arquivo de backup. Devolve o estado normalizado ou null.
+// Lê e valida um arquivo de backup. Devolve { state, hasSnippets } ou null.
 export async function readBackupFile(file) {
   try {
-    return normalizeState(JSON.parse(await file.text()));
+    const raw = JSON.parse(await file.text());
+    const state = normalizeState(raw);
+    return state ? { state, hasSnippets: Array.isArray(raw.snippets) } : null;
   } catch (_) {
     return null;
   }

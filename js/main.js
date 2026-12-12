@@ -1,8 +1,11 @@
 // Ponto de entrada: liga estado, armazenamento e interface.
-import { cleanFormatting, splitPhoneBlock, extractPhones, buildPhoneBlock } from './text.js';
+import {
+  cleanFormatting, splitPhoneBlock, extractPhones, buildPhoneBlock,
+  TRANSFORMS, applyTransform, cleanPasted, toggleTaskLine, continueList, fold
+} from './text.js';
 import {
   MAX_TAB_NAME, FONT_SIZE_MIN, FONT_SIZE_MAX,
-  createDefaultState, getState, setState, activeTab, splitTab, tabById, visibleTabs, trashedTabs,
+  createDefaultState, getState, setState, activeTab, splitTab, tabById, visibleTabs, trashedTabs, visibleSnippets,
   touch, mergeStates, addTab, duplicateTab, removeTab, restoreTab, purgeTab, moveTab, setPinned, setColor
 } from './state.js';
 import {
@@ -13,9 +16,13 @@ import { exportBackup, readBackupFile } from './backup.js';
 import {
   els, applyTheme, applyPrefs, onSystemThemeChange, togglePrefsPanel,
   renderBoards, renderSplit, beginRename, setPreview, setTrashCount, boardElement, getFocusedEditor,
-  updateStats, updateCursor, setSaveState, setOnline, showToast, hideToast, setEditorText
+  updateStats, updateCursor, setSaveState, setOnline, showToast, hideToast, setEditorText,
+  replaceRange, revealSelection, previewOf
 } from './ui.js';
 import { openBoardMenu, openTrash, openHistory } from './panels.js';
+import { initFind } from './find.js';
+import { openPalette } from './palette.js';
+import { updateSlash, handleSlashKey, closeSlash, insertSnippet, openSnippets } from './snippets.js';
 
 // ---------- Service Worker (PWA) ----------
 // Registrado antes de qualquer await: o evento "load" pode passar enquanto o estado carrega.
@@ -218,6 +225,7 @@ function handleRemoteChange(remote) {
     updateStats();
     showToast('Quadro atualizado a partir de outra janela.');
   }
+  find?.refresh();
   // Não interrompe quem está renomeando um quadro
   if (!els.tabsBar.querySelector('input')) renderBoardList();
   else setTrashCount(trashedTabs().length);
@@ -301,8 +309,149 @@ els.editor.addEventListener('input', () => onEditorInput(els.editor));
 els.editor2.addEventListener('input', () => onEditorInput(els.editor2));
 
 document.addEventListener('selectionchange', () => {
-  if ([els.editor, els.editor2].includes(document.activeElement)) updateCursor();
+  const ed = [els.editor, els.editor2].find((x) => x === document.activeElement);
+  if (ed) { updateCursor(); updateSlash(ed); }
 });
+
+// ---------- Teclado do editor: snippets, listas e tarefas ----------
+function lineBounds(editor, from, to = from) {
+  const start = editor.value.lastIndexOf('\n', from - 1) + 1;
+  let end = editor.value.indexOf('\n', to);
+  if (end === -1) end = editor.value.length;
+  return { start, end };
+}
+
+function toggleTask(editor) {
+  const { start, end } = lineBounds(editor, editor.selectionStart, editor.selectionEnd);
+  const caret = editor.selectionStart;
+  const lines = editor.value.slice(start, end).split('\n');
+  const results = lines.map(toggleTaskLine);
+  const next = results.map((r) => r.line).join('\n');
+  replaceRange(editor, start, end, next);
+  if (lines.length === 1) {
+    const pos = Math.max(start, caret + results[0].delta);
+    editor.setSelectionRange(pos, pos);
+  } else {
+    editor.setSelectionRange(start, start + next.length);
+  }
+}
+
+function onEditorKeydown(e, editor) {
+  if (e.isComposing) return;
+  if (handleSlashKey(e)) return;
+
+  const plainEnter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (plainEnter && editor.selectionStart === editor.selectionEnd) {
+    const pos = editor.selectionStart;
+    const { start, end } = lineBounds(editor, pos);
+    const action = pos === end ? continueList(editor.value.slice(start, end)) : null; // só no fim da linha
+    if (action) {
+      e.preventDefault();
+      if (action.type === 'end') replaceRange(editor, start, pos, '');
+      else replaceRange(editor, pos, pos, `\n${action.prefix}`);
+    }
+  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    toggleTask(editor);
+  }
+}
+
+// ---------- Colar ----------
+let forceCleanPaste = false;
+function onEditorPaste(e, editor) {
+  const clean = getState().prefs.pasteClean || forceCleanPaste;
+  forceCleanPaste = false;
+  const raw = e.clipboardData?.getData('text/plain');
+  if (!clean || raw == null) return;
+  e.preventDefault();
+  replaceRange(editor, editor.selectionStart, editor.selectionEnd, cleanPasted(raw));
+}
+
+[els.editor, els.editor2].forEach((ed) => {
+  ed.addEventListener('keydown', (e) => onEditorKeydown(e, ed));
+  ed.addEventListener('paste', (e) => onEditorPaste(e, ed));
+  ed.addEventListener('input', () => updateSlash(ed)); // na hora, sem esperar o selectionchange
+  ed.addEventListener('blur', closeSlash);
+});
+
+// ---------- Transformações de texto (na seleção, ou no quadro todo) ----------
+function applyTextTransform(id, label) {
+  const editor = getFocusedEditor();
+  const hasSel = editor.selectionStart !== editor.selectionEnd;
+  const [a, b] = hasSel ? [editor.selectionStart, editor.selectionEnd] : [0, editor.value.length];
+  const src = editor.value.slice(a, b);
+  const out = applyTransform(id, src);
+  if (out === src) return showToast('Nada para alterar.');
+  pushContentUndo(tabFor(editor), 'transformar');
+  replaceRange(editor, a, b, out, { select: hasSel });
+  showToast(`${label}${hasSel ? ' na seleção' : ''}.`, true);
+}
+
+// ---------- Localizar e substituir ----------
+const find = initFind({
+  getEditor: getFocusedEditor,
+  editors: [els.editor, els.editor2],
+  beforeBulk: (editor) => pushContentUndo(tabFor(editor), 'substituir'),
+  notify: showToast
+});
+
+// ---------- Paleta de comandos ----------
+function openAt(id, start, end) {
+  switchTab(id, { focusEditor: false });
+  revealSelection(els.editor, start, end);
+}
+
+function paletteCommands() {
+  const base = [
+    { label: 'Novo quadro', hint: 'Alt+N', keys: 'criar adicionar', run: () => newBoard() },
+    { label: 'Dividir a tela em dois quadros', hint: 'Ctrl+\\', keys: 'lado a lado painel', run: () => toggleSplit() },
+    { label: 'Localizar e substituir', hint: 'Ctrl+F', keys: 'buscar procurar trocar regex', run: () => find.open({ replace: true }) },
+    { label: 'Copiar texto limpo', hint: 'Ctrl+Shift+C', run: () => els.copyCleanBtn.click() },
+    { label: 'Limpar formatação', run: () => els.cleanFormattingBtn.click() },
+    { label: 'Listar telefones do quadro', keys: 'celular numeros', run: () => els.highlightPhonesBtn.click() },
+    { label: 'Limpar quadro', hint: 'Ctrl+Shift+Backspace', keys: 'apagar', run: () => clearBoard() },
+    { label: 'Alternar item de tarefa', hint: 'Ctrl+Enter', keys: 'checklist caixa marcar lista', run: () => toggleTask(getFocusedEditor()) },
+    { label: 'Versões anteriores do quadro', keys: 'historico restaurar', run: () => els.historyBtn.click() },
+    { label: 'Abrir a lixeira', run: () => els.trashBtn.click() },
+    { label: 'Gerenciar snippets', keys: 'atalhos de texto modelos', run: () => openSnippets(save) },
+    { label: 'Salvar backup no computador', keys: 'exportar', run: () => els.exportBtn.click() },
+    { label: 'Carregar backup', keys: 'importar restaurar', run: () => els.importBtn.click() },
+    { label: 'Mostrar ou ocultar a lista de quadros', hint: 'Ctrl+B', keys: 'barra lateral', run: () => els.sidebarToggleBtn.click() },
+    { label: 'Abrir aparência', keys: 'tema fonte tamanho', run: () => { togglePrefsPanel(true); els.prefsBtn.focus(); } },
+    ...[['auto', 'automático (segue o sistema)'], ['light', 'claro'], ['dark', 'escuro']].map(([v, n]) => ({
+      label: `Tema ${n}`, keys: 'aparencia cor', run: () => document.querySelector(`input[name="theme"][value="${v}"]`).click()
+    }))
+  ];
+  const texts = TRANSFORMS.map((t) => ({ label: `Texto: ${t.label}`, keys: 'transformar converter', run: () => applyTextTransform(t.id, t.label) }));
+  const snippets = visibleSnippets().map((sn) => ({ label: `Inserir snippet /${sn.trigger}`, keys: sn.text, run: () => insertSnippet(getFocusedEditor(), sn) }));
+  return [...base, ...texts, ...snippets];
+}
+
+function paletteSearch(query) {
+  const q = fold(query.trim());
+  const boards = visibleTabs();
+  if (!q) return boards.map((t) => ({ label: t.name, detail: previewOf(t.content) || 'Vazio', run: () => switchTab(t.id) }));
+
+  const out = [];
+  for (const t of boards) {
+    if (fold(t.name).includes(q)) out.push({ label: t.name, detail: previewOf(t.content) || 'Vazio', run: () => switchTab(t.id) });
+    const folded = fold(t.content);
+    let from = 0;
+    for (let n = 0; n < 3 && out.length < 40; n++) {
+      const i = folded.indexOf(q, from);
+      if (i === -1) break;
+      const ls = t.content.lastIndexOf('\n', i - 1) + 1;
+      let le = t.content.indexOf('\n', i);
+      if (le === -1) le = t.content.length;
+      out.push({ label: t.name, detail: t.content.slice(ls, le).trim().slice(0, 100), run: () => openAt(t.id, i, i + q.length) });
+      from = le + 1;
+    }
+  }
+  return out;
+}
+
+const openPaletteNow = () => openPalette({ commands: paletteCommands, searchText: paletteSearch });
+els.paletteBtn.addEventListener('click', openPaletteNow);
 
 // ---------- Ações de texto (agem sobre o painel em foco) ----------
 els.copyCleanBtn.addEventListener('click', async () => {
@@ -402,6 +551,7 @@ els.sidebarToggleBtn.addEventListener('click', () => setPrefs({ sidebar: !getSta
 els.fontDecBtn.addEventListener('click', () => setFontSize(getState().prefs.fontSize - 1));
 els.fontIncBtn.addEventListener('click', () => setFontSize(getState().prefs.fontSize + 1));
 els.readingWidth.addEventListener('change', (e) => setPrefs({ narrow: e.target.checked }));
+els.pasteClean.addEventListener('change', (e) => setPrefs({ pasteClean: e.target.checked }));
 
 document.querySelectorAll('input[name="font"]').forEach((r) =>
   r.addEventListener('change', () => r.checked && setPrefs({ font: r.value })));
@@ -437,10 +587,11 @@ els.importBtn.addEventListener('click', () => els.fileImportInput.click());
 els.fileImportInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const imported = await readBackupFile(file);
+  const parsed = await readBackupFile(file);
   els.fileImportInput.value = ''; // permite escolher o mesmo arquivo de novo
 
-  if (!imported) return showToast('⚠️ O arquivo selecionado não contém um backup válido do Scriba.');
+  if (!parsed) return showToast('⚠️ O arquivo selecionado não contém um backup válido do Scriba.');
+  const imported = parsed.state;
   const count = imported.tabs.filter((t) => !t.deletedAt).length;
   const ok = confirm(
     `Restaurar este backup (${count} quadros)?\n\n` +
@@ -458,6 +609,9 @@ els.fileImportInput.addEventListener('change', async (e) => {
     imported.tabs.push({ ...t, content: '', purged: true, deletedAt: t.deletedAt || now, updatedAt: now + 1 });
   });
   imported.orderAt = now + 1;
+  // Backups antigos não têm snippets: mantém os atuais. Os do backup passam a valer em todas as janelas.
+  if (parsed.hasSnippets) imported.snippets.forEach((sn) => { sn.updatedAt = Math.max(sn.updatedAt, now) + 1; });
+  else imported.snippets = current.snippets;
   imported.theme = current.theme;
   imported.prefs = { ...current.prefs, splitId: null };
   setState(imported);
@@ -471,8 +625,18 @@ els.fileImportInput.addEventListener('change', async (e) => {
 document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   const inField = e.target.matches?.('input, select');
+  const dialogOpen = !!document.querySelector('dialog[open]');
 
-  if (mod && e.shiftKey && e.code === 'KeyC') {
+  if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyK') {
+    e.preventDefault();
+    if (!document.getElementById('paletteDialog').open) openPaletteNow();
+  } else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyF' || e.code === 'KeyH') && !dialogOpen) {
+    e.preventDefault();
+    find.open({ replace: e.code === 'KeyH' });
+  } else if (mod && e.shiftKey && e.code === 'KeyV') {
+    forceCleanPaste = true; // o navegador cola como texto puro; aqui também limpamos
+    setTimeout(() => { forceCleanPaste = false; }, 800);
+  } else if (mod && e.shiftKey && e.code === 'KeyC') {
     e.preventDefault();
     els.copyCleanBtn.click();
   } else if (mod && e.shiftKey && e.key === 'Backspace') {

@@ -1,10 +1,13 @@
 // Estado da aplicação: forma dos dados, operações sobre quadros e mesclagem entre janelas.
 //
+import { fold } from './text.js';
+
 // Cada quadro tem um id estável. Excluir é "soft": o quadro ganha deletedAt e vai para a
 // lixeira por 30 dias. Isso permite mesclar janelas por id (adicionar, excluir, reordenar).
 
 export const MAX_TAB_NAME = 60;
 export const MAX_TABS = 200;
+export const MAX_SNIPPET_TEXT = 2000;
 export const TRASH_DAYS = 30;
 export const COLORS = ['amber', 'teal', 'blue', 'rose', 'violet'];
 export const FONT_SIZE_MIN = 12;
@@ -17,7 +20,7 @@ export function uid() {
 }
 
 export function defaultPrefs() {
-  return { sidebar: true, font: 'sans', fontSize: 16, narrow: false, splitId: null };
+  return { sidebar: true, font: 'sans', fontSize: 16, narrow: false, splitId: null, pasteClean: false };
 }
 
 function normalizePrefs(raw) {
@@ -30,11 +33,42 @@ function normalizePrefs(raw) {
       ? Math.min(Math.max(Math.round(raw.fontSize), FONT_SIZE_MIN), FONT_SIZE_MAX)
       : d.fontSize,
     narrow: typeof raw.narrow === 'boolean' ? raw.narrow : d.narrow,
-    splitId: typeof raw.splitId === 'string' ? raw.splitId : null
+    splitId: typeof raw.splitId === 'string' ? raw.splitId : null,
+    pasteClean: typeof raw.pasteClean === 'boolean' ? raw.pasteClean : d.pasteClean
   };
 }
 
 const isVisible = (t) => !t.deletedAt;
+
+// ---------- Snippets ----------
+export const cleanTrigger = (v) => fold(String(v || '')).replace(/[^a-z0-9-]/g, '').slice(0, 24);
+
+function defaultSnippets() {
+  return [
+    ['data', '{data}'],
+    ['hora', '{hora}'],
+    ['tarefa', '- [ ] '],
+    ['retorno', 'Retornar a ligação para {cursor} em {data} às {hora}.']
+  ].map(([trigger, text]) => ({ id: `snip-${trigger}`, trigger, text, updatedAt: 0, deletedAt: 0 }));
+}
+
+function normalizeSnippets(raw) {
+  if (!Array.isArray(raw)) return defaultSnippets();
+  const seen = new Set();
+  const out = [];
+  for (const sn of raw) {
+    if (!sn || typeof sn !== 'object' || typeof sn.id !== 'string' || seen.has(sn.id)) continue;
+    seen.add(sn.id);
+    out.push({
+      id: sn.id,
+      trigger: cleanTrigger(sn.trigger) || 'snippet',
+      text: typeof sn.text === 'string' ? sn.text.slice(0, MAX_SNIPPET_TEXT) : '',
+      updatedAt: Number.isFinite(sn.updatedAt) ? sn.updatedAt : 0,
+      deletedAt: Number.isFinite(sn.deletedAt) && sn.deletedAt > 0 ? sn.deletedAt : 0
+    });
+  }
+  return pruneTombstones(out);
+}
 
 function freshTab(name, content = '') {
   return { id: uid(), name, content, updatedAt: Date.now(), color: null, pinned: false, deletedAt: 0, purged: false };
@@ -58,6 +92,7 @@ export function createDefaultState() {
     prefs: defaultPrefs(),
     activeId: 'legacy-0',
     orderAt: 0,
+    snippets: defaultSnippets(),
     tabs: [1, 2, 3, 4, 5].map((n, i) => ({
       id: `legacy-${i}`, name: `Quadro ${n}`, content: '', updatedAt: 0,
       color: null, pinned: false, deletedAt: 0, purged: false
@@ -106,6 +141,7 @@ export function normalizeState(raw) {
     prefs: normalizePrefs(raw.prefs),
     activeId,
     orderAt: Number.isFinite(raw.orderAt) ? raw.orderAt : 0,
+    snippets: normalizeSnippets(raw.snippets),
     tabs
   };
 }
@@ -132,6 +168,32 @@ export function touch(tab) {
 }
 
 const touchOrder = () => { state.orderAt = Math.max(Date.now(), state.orderAt + 1); };
+
+// ---------- Snippets: consulta e operações ----------
+export const visibleSnippets = () =>
+  (state.snippets || []).filter((x) => !x.deletedAt).sort((a, b) => a.trigger.localeCompare(b.trigger));
+
+export function addSnippet({ trigger, text }) {
+  const sn = { id: uid(), trigger: cleanTrigger(trigger) || 'snippet', text: String(text || '').slice(0, MAX_SNIPPET_TEXT), updatedAt: Date.now(), deletedAt: 0 };
+  state.snippets = [...(state.snippets || []), sn];
+  return sn;
+}
+
+export function updateSnippet(id, { trigger, text }) {
+  const sn = (state.snippets || []).find((x) => x.id === id);
+  if (!sn) return null;
+  sn.trigger = cleanTrigger(trigger) || sn.trigger;
+  sn.text = String(text ?? sn.text).slice(0, MAX_SNIPPET_TEXT);
+  sn.updatedAt = Math.max(Date.now(), sn.updatedAt + 1);
+  return sn;
+}
+
+export function removeSnippet(id) {
+  const sn = (state.snippets || []).find((x) => x.id === id);
+  if (!sn) return;
+  sn.deletedAt = Date.now();
+  sn.updatedAt = Math.max(Date.now(), sn.updatedAt + 1);
+}
 
 // ---------- Operações sobre quadros ----------
 export function nextBoardName() {
@@ -252,11 +314,18 @@ export function mergeStates(local, remote) {
   const visible = tabs.filter(isVisible);
   const activeId = visible.some((t) => t.id === local.activeId) ? local.activeId : visible[0].id;
 
+  const snippets = new Map();
+  for (const sn of [...(remote.snippets || []), ...(local.snippets || [])]) {
+    const cur = snippets.get(sn.id);
+    if (!cur || sn.updatedAt >= cur.updatedAt) snippets.set(sn.id, sn);
+  }
+
   return {
     theme: local.theme,
     prefs: { ...local.prefs },
     activeId,
     orderAt: Math.max(local.orderAt, remote.orderAt),
+    snippets: pruneTombstones([...snippets.values()].map((x) => ({ ...x }))),
     tabs
   };
 }
