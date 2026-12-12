@@ -54,9 +54,12 @@
           <button id="cleanFormattingBtn" class="btn icon-btn" data-tip="Limpar formatação" aria-label="Limpar formatação">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>
           </button>
-          <button id="highlightPhonesBtn" class="btn icon-btn" data-tip="Listar telefones do quadro" aria-label="Listar telefones do quadro">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
-          </button>
+          <div class="pop-wrap extract-wrap">
+            <button id="extractBtn" class="btn icon-btn" data-tip="Extrair e destacar dados" aria-label="Extrair e destacar dados" aria-haspopup="dialog" aria-expanded="false" aria-controls="extractPanel">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 9h8M8 12.5h8M8 16h5"/></svg>
+            </button>
+            <div id="extractPanel" class="prefs extract" role="dialog" aria-label="Extrair e destacar dados" hidden></div>
+          </div>
         </div>
 
         <div class="group" role="group" aria-label="Quadro">
@@ -163,7 +166,7 @@
                 <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Localizar e substituir</dd></div>
                 <div><dt><kbd>/</kbd></dt><dd>Inserir um snippet</dd></div>
                 <div><dt><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dt><dd>Copiar texto limpo</dd></div>
-                <div><dt><kbd>Alt</kbd> <kbd>N</kbd></dt><dd>Novo quadro</dd></div>
+                <div><dt><kbd>Ctrl</kbd> + clique</dt><dd>Ações em telefone, e-mail ou link</dd></div>
                 <div><dt><kbd>Ctrl</kbd> <kbd>\</kbd></dt><dd>Dividir a tela</dd></div>
               </dl>
             </div>

@@ -26,7 +26,7 @@ export const els = {
   sidebarToggleBtn: $('sidebarToggleBtn'),
   copyCleanBtn: $('copyCleanBtn'),
   cleanFormattingBtn: $('cleanFormattingBtn'),
-  highlightPhonesBtn: $('highlightPhonesBtn'),
+  extractBtn: $('extractBtn'),
   clearBoardBtn: $('clearBoardBtn'),
   exportBtn: $('exportBtn'),
   importBtn: $('importBtn'),

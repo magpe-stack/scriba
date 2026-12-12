@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scriba-v6';
+const CACHE_NAME = 'scriba-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,9 @@ const ASSETS = [
   './js/find.js',
   './js/palette.js',
   './js/snippets.js',
+  './js/extract.js',
+  './js/extract-ui.js',
+  './js/highlight.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

@@ -24,6 +24,7 @@
   --c-blue: #3b6fd4;
   --c-rose: #d6406a;
   --c-violet: #7c4fe0;
+  --c-orange: #d9731f;
 
   --side-w: 256px;
   --editor-size: 16px;
@@ -50,6 +51,7 @@
   --c-blue: #7aa7ff;
   --c-rose: #f58aa8;
   --c-violet: #b79cff;
+  --c-orange: #ffa66b;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -550,6 +552,76 @@ kbd {
   background: var(--bg-app);
   color: var(--ink);
 }
+
+/* ---------- Destaque no texto (camada atrás do textarea) ---------- */
+.pane-body > textarea { position: relative; z-index: 1; }
+
+.hl {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: transparent;
+  border: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.hl mark { color: transparent; background: transparent; border-radius: 3px; }
+
+/* Um tom para cada tipo de dado (o mesmo no painel e no texto) */
+.hl-phone, .ex-dot[data-type="phone"] { --hl: var(--c-amber); }
+.hl-email, .ex-dot[data-type="email"] { --hl: var(--c-blue); }
+.hl-url, .ex-dot[data-type="url"] { --hl: var(--c-teal); }
+.hl-doc, .ex-dot[data-type="doc"] { --hl: var(--c-violet); }
+.hl-money, .ex-dot[data-type="money"] { --hl: var(--c-rose); }
+.hl-date, .ex-dot[data-type="date"] { --hl: var(--c-orange); }
+.hl mark.hl-x { background: color-mix(in srgb, var(--hl) 36%, transparent); box-shadow: 0 1px 0 var(--hl); }
+
+.hl mark.hl-find { background: color-mix(in srgb, var(--mark) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent); }
+.hl mark.hl-find.hl-current { background: var(--mark); box-shadow: 0 0 0 2px var(--ink); }
+[data-theme="dark"] .hl mark.hl-find.hl-current { background: color-mix(in srgb, var(--mark) 38%, transparent); box-shadow: 0 0 0 2px var(--mark); }
+
+/* ---------- Painel Extrair e destacar ---------- */
+.pop-wrap { position: relative; }
+.prefs.extract { left: 0; right: auto; width: 330px; gap: 2px; }
+
+.ex-row { display: flex; align-items: center; gap: 4px; }
+
+.ex-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.ex-toggle:hover { background: var(--hover); }
+.ex-toggle[aria-checked="true"] { background: var(--hover); border-color: var(--rule); }
+.ex-dot { width: 12px; height: 12px; border-radius: 3px; background: var(--hl); opacity: 0.45; flex: none; }
+.ex-toggle[aria-checked="true"] .ex-dot { opacity: 1; }
+.ex-name { flex: 1; white-space: nowrap; }
+.ex-count { font-size: 0.82rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ex-act { width: 30px; height: 30px; display: inline-grid; place-items: center; flex: none; }
+.ex-act .i { width: 17px; height: 17px; }
+.ex-act:disabled { opacity: 0.3; cursor: default; background: transparent; }
+.ex-hint { margin-top: 8px; padding: 0 4px; font-size: 0.78rem; color: var(--ink-2); line-height: 1.4; }
+
+/* Menu de ações sobre um dado */
+.entity-menu { z-index: 95; min-width: 220px; }
+.entity-menu a.menu-item { text-decoration: none; }
+.menu-title { padding: 6px 10px 8px; max-width: 300px; font-size: 0.8rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Menu do quadro ---------- */
 .menu {

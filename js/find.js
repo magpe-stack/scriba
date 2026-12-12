@@ -4,7 +4,7 @@ import { replaceRange, revealSelection } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 
-// deps: { getEditor(), editors: [HTMLTextAreaElement], beforeBulk(editor), notify(msg, canUndo) }
+// deps: { getEditor(), editors: [HTMLTextAreaElement], beforeBulk(editor), notify(msg, canUndo), onMatches(editor, matches, current) }
 export function initFind(deps) {
   const bar = $('findBar');
   const findInput = $('findInput');
@@ -43,12 +43,23 @@ export function initFind(deps) {
       current = matches.length ? (i === -1 ? 0 : i) : -1;
     }
     updateCount();
+    publish();
+  }
+
+  // Mostra os resultados no texto (só no painel em foco; os outros são limpos)
+  function publish() {
+    const focused = deps.getEditor();
+    deps.editors.forEach((ed) => {
+      if (ed === focused && isOpen() && !error) deps.onMatches(ed, matches, current);
+      else deps.onMatches(ed, [], -1);
+    });
   }
 
   function goTo(i, { focusEditor = false } = {}) {
     if (!matches.length) return;
     current = (i + matches.length) % matches.length;
     const m = matches[current];
+    publish();
     const editor = deps.getEditor();
     const keep = focusEditor ? null : (bar.contains(document.activeElement) ? document.activeElement : findInput);
     revealSelection(editor, m.start, m.end, { keepFocus: keep });
@@ -111,6 +122,7 @@ export function initFind(deps) {
   function close() {
     if (!isOpen()) return;
     bar.hidden = true;
+    publish();
     const editor = deps.getEditor();
     editor.focus();
   }

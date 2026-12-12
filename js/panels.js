@@ -199,7 +199,7 @@ export function openHistory(boardName, snapshots, { onRestore }) {
     ? `Quadro “${boardName}”. O Scriba guarda versões a cada poucos minutos de edição e antes de ações como limpar.`
     : `Quadro “${boardName}”. Ainda não há versões anteriores. Elas aparecem conforme você escreve.`;
 
-  const reasonLabel = { auto: 'Automática', limpar: 'Antes de limpar', formatar: 'Antes de limpar formatação', telefones: 'Antes de listar telefones', restaurar: 'Antes de restaurar', backup: 'Antes de restaurar backup', substituir: 'Antes de substituir tudo', transformar: 'Antes de transformar o texto' };
+  const reasonLabel = { auto: 'Automática', limpar: 'Antes de limpar', formatar: 'Antes de limpar formatação', telefones: 'Antes de listar telefones', restaurar: 'Antes de restaurar', backup: 'Antes de restaurar backup', substituir: 'Antes de substituir tudo', transformar: 'Antes de transformar o texto', extrair: 'Antes de listar dados do texto' };
 
   $('historyList').replaceChildren(...(snapshots.length
     ? snapshots.map((s) => listItem({

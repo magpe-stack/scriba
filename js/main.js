@@ -1,6 +1,6 @@
 // Ponto de entrada: liga estado, armazenamento e interface.
 import {
-  cleanFormatting, splitPhoneBlock, extractPhones, buildPhoneBlock,
+  cleanFormatting,
   TRANSFORMS, applyTransform, cleanPasted, toggleTaskLine, continueList, fold
 } from './text.js';
 import {
@@ -21,6 +21,9 @@ import {
 } from './ui.js';
 import { openBoardMenu, openTrash, openHistory } from './panels.js';
 import { initFind } from './find.js';
+import { initHighlight } from './highlight.js';
+import { initExtractUI } from './extract-ui.js';
+import { EXTRACTORS, extractorById, uniqueValues, upsertBlock } from './extract.js';
 import { openPalette } from './palette.js';
 import { updateSlash, handleSlashKey, closeSlash, insertSnippet, openSnippets } from './snippets.js';
 
@@ -78,6 +81,7 @@ function renderBoardList() {
 function syncEditors() {
   els.editor.value = activeTab().content;
   els.editor2.value = splitTab()?.content ?? '';
+  highlighter.refresh();
 }
 
 function renderAll() {
@@ -226,6 +230,7 @@ function handleRemoteChange(remote) {
     showToast('Quadro atualizado a partir de outra janela.');
   }
   find?.refresh();
+  highlighter.refresh();
   // Não interrompe quem está renomeando um quadro
   if (!els.tabsBar.querySelector('input')) renderBoardList();
   else setTrashCount(trashedTabs().length);
@@ -387,8 +392,25 @@ function applyTextTransform(id, label) {
   showToast(`${label}${hasSel ? ' na seleção' : ''}.`, true);
 }
 
+// ---------- Destaque no texto e ações sobre os dados ----------
+const highlighter = initHighlight({
+  editors: [els.editor, els.editor2],
+  getTypes: () => getState().prefs.highlight
+});
+
+initExtractUI({
+  editors: [els.editor, els.editor2],
+  getEditor: getFocusedEditor,
+  getTypes: () => getState().prefs.highlight,
+  setTypes: (ids) => setPrefs({ highlight: ids }),
+  copyValues: copyExtract,
+  listValues: listExtract,
+  copyText
+});
+
 // ---------- Localizar e substituir ----------
 const find = initFind({
+  onMatches: (ed, matches, current) => highlighter.setFind(ed, matches, current),
   getEditor: getFocusedEditor,
   editors: [els.editor, els.editor2],
   beforeBulk: (editor) => pushContentUndo(tabFor(editor), 'substituir'),
@@ -408,7 +430,6 @@ function paletteCommands() {
     { label: 'Localizar e substituir', hint: 'Ctrl+F', keys: 'buscar procurar trocar regex', run: () => find.open({ replace: true }) },
     { label: 'Copiar texto limpo', hint: 'Ctrl+Shift+C', run: () => els.copyCleanBtn.click() },
     { label: 'Limpar formatação', run: () => els.cleanFormattingBtn.click() },
-    { label: 'Listar telefones do quadro', keys: 'celular numeros', run: () => els.highlightPhonesBtn.click() },
     { label: 'Limpar quadro', hint: 'Ctrl+Shift+Backspace', keys: 'apagar', run: () => clearBoard() },
     { label: 'Alternar item de tarefa', hint: 'Ctrl+Enter', keys: 'checklist caixa marcar lista', run: () => toggleTask(getFocusedEditor()) },
     { label: 'Versões anteriores do quadro', keys: 'historico restaurar', run: () => els.historyBtn.click() },
@@ -422,9 +443,14 @@ function paletteCommands() {
       label: `Tema ${n}`, keys: 'aparencia cor', run: () => document.querySelector(`input[name="theme"][value="${v}"]`).click()
     }))
   ];
+  const extractors = EXTRACTORS.flatMap((ex) => [
+    { label: `Destacar ${ex.plural} no texto`, keys: 'marcar realcar extrair', run: () => toggleHighlight(ex.id) },
+    { label: `Listar ${ex.plural} no fim do quadro`, keys: 'extrair', run: () => listExtract(ex.id) },
+    { label: `Copiar ${ex.plural} do quadro`, keys: 'extrair', run: () => copyExtract(ex.id) }
+  ]);
   const texts = TRANSFORMS.map((t) => ({ label: `Texto: ${t.label}`, keys: 'transformar converter', run: () => applyTextTransform(t.id, t.label) }));
   const snippets = visibleSnippets().map((sn) => ({ label: `Inserir snippet /${sn.trigger}`, keys: sn.text, run: () => insertSnippet(getFocusedEditor(), sn) }));
-  return [...base, ...texts, ...snippets];
+  return [...base, ...extractors, ...texts, ...snippets];
 }
 
 function paletteSearch(query) {
@@ -472,19 +498,44 @@ els.cleanFormattingBtn.addEventListener('click', () => {
   showToast('Formatação limpa!', true);
 });
 
-els.highlightPhonesBtn.addEventListener('click', () => {
+// ---------- Extrair dados (telefones, e-mails, links, CPF/CNPJ, valores, datas) ----------
+function listExtract(id) {
+  const ex = extractorById(id);
   const editor = getFocusedEditor();
-  const { body, hadBlock } = splitPhoneBlock(editor.value);
-  const phones = extractPhones(body);
-  if (phones.length === 0) return showToast('Nenhum número de telefone encontrado.');
+  const values = uniqueValues(editor.value, id);
+  if (!values.length) return showToast(`Nenhum ${ex.singular} encontrado.`);
 
-  const next = buildPhoneBlock(body, phones);
-  if (next === editor.value) return showToast('A lista de telefones já está atualizada.');
+  const { text, replaced } = upsertBlock(editor.value, id, values);
+  if (text === editor.value) return showToast(`A lista de ${ex.plural} já está atualizada.`);
 
-  pushContentUndo(tabFor(editor), 'telefones');
-  setEditorText(next, editor);
-  showToast(hadBlock ? 'Lista de telefones atualizada!' : 'Telefones listados ao final do texto!', true);
-});
+  pushContentUndo(tabFor(editor), 'extrair');
+  setEditorText(text, editor);
+  showToast(replaced ? `Lista de ${ex.plural} atualizada!` : `Lista de ${ex.plural} criada no fim do quadro!`, true);
+}
+
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(message);
+  } catch (_) {
+    showToast('⚠️ Não foi possível copiar. Verifique a permissão da área de transferência.');
+  }
+}
+
+function copyExtract(id) {
+  const ex = extractorById(id);
+  const values = uniqueValues(getFocusedEditor().value, id);
+  if (!values.length) return showToast(`Nenhum ${ex.singular} encontrado.`);
+  copyText(values.join('\n'), `Copiado: ${values.length} ${values.length === 1 ? ex.singular : ex.plural}.`);
+}
+
+function toggleHighlight(id) {
+  const ex = extractorById(id);
+  const on = new Set(getState().prefs.highlight);
+  if (on.has(id)) on.delete(id); else on.add(id);
+  setPrefs({ highlight: EXTRACTORS.map((e) => e.id).filter((x) => on.has(x)) });
+  showToast(on.has(id) ? `Destacando ${ex.plural} no texto.` : `Destaque de ${ex.plural} desligado.`);
+}
 
 function clearBoard() {
   const editor = getFocusedEditor();
@@ -541,6 +592,7 @@ function setPrefs(patch) {
   const s = getState();
   s.prefs = { ...s.prefs, ...patch };
   applyPrefs(s.prefs);
+  highlighter.refresh();
   save();
 }
 

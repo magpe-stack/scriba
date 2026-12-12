@@ -1,6 +1,7 @@
 // Estado da aplicação: forma dos dados, operações sobre quadros e mesclagem entre janelas.
 //
 import { fold } from './text.js';
+import { EXTRACTOR_IDS } from './extract.js';
 
 // Cada quadro tem um id estável. Excluir é "soft": o quadro ganha deletedAt e vai para a
 // lixeira por 30 dias. Isso permite mesclar janelas por id (adicionar, excluir, reordenar).
@@ -20,7 +21,7 @@ export function uid() {
 }
 
 export function defaultPrefs() {
-  return { sidebar: true, font: 'sans', fontSize: 16, narrow: false, splitId: null, pasteClean: false };
+  return { sidebar: true, font: 'sans', fontSize: 16, narrow: false, splitId: null, pasteClean: false, highlight: [] };
 }
 
 function normalizePrefs(raw) {
@@ -34,7 +35,8 @@ function normalizePrefs(raw) {
       : d.fontSize,
     narrow: typeof raw.narrow === 'boolean' ? raw.narrow : d.narrow,
     splitId: typeof raw.splitId === 'string' ? raw.splitId : null,
-    pasteClean: typeof raw.pasteClean === 'boolean' ? raw.pasteClean : d.pasteClean
+    pasteClean: typeof raw.pasteClean === 'boolean' ? raw.pasteClean : d.pasteClean,
+    highlight: Array.isArray(raw.highlight) ? EXTRACTOR_IDS.filter((id) => raw.highlight.includes(id)) : d.highlight
   };
 }
 
